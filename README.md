@@ -1,172 +1,120 @@
 # Device Forge
 
-Turn a hardware brief into editable CAD, a checked circuit, and an engineering report. Open the HTML to rotate the model, trace nets and inspect simulation results. The PDF collects the drawings, assumptions and hand checks for review.
+Describe a part in Codex or Claude Code and get a 3D model, a simulation of how it behaves, and a report you can share. If your design includes electronics, the report can also show the wiring and circuit simulation results.
 
-[Install](#install) · [Build the example](#generate-a-complete-design-review) · [Command reference](#what-is-in-it) · [Engineering limits](#what-it-cannot-do)
+**Try this prompt after installing the skill**
 
-![Sensor-arm report showing the dimensions, CAD downloads and isometric model of the two-hole aluminium arm](docs/sensor-arm-review.png)
+> Use Device Forge to design an aluminium arm that clamps to a workbench and holds a sensor. The sensor pushes down with 10 N of force, 72 mm from the clamp. I want the tip to move less than 0.10 mm. Give me the 3D model and show me how to test it.
 
-Use Device Forge as a Codex or Claude skill, or run its Python CLI directly. Reports distinguish simulated, hand-calculated, datasheet and assumed values. Version 0.6.1.
+[Set up the chat skill](#install) · [Run the example from a terminal](#build-your-first-report) · [Get setup help](#setup-help) · [Engineering limits](#what-it-cannot-do)
+
+![Sensor-arm report with a rotatable two-hole arm, its dimensions and mass, and links to download the CAD files](docs/sensor-arm-review.png)
+
+**What the result tells you.** In the worked example, the simulation predicts that the tip moves **0.081 mm** under the assumed 10 N load, within the **0.10 mm** target. The report explains how the clamp was modelled and how to check that prediction on a real arm. [Read the example’s assumptions and checks](examples/sensor_arm/notes.md).
 
 ## Install
 
-### Install the reporting edition in Codex
+You need **Python 3.11 or newer** and an internet connection for the first setup. Run `python3 --version` in a terminal to check. If your system calls Python 3.11+ `python`, use that name in the commands below.
 
-From a checkout of this revision, use Python 3.11 or newer to build and run the installer.
+On GitHub, choose **Code → Download ZIP**, extract it and open a terminal in the folder containing `SKILL.md`. If you already use Git, the following commands get you to the same place.
+
+```sh
+git clone https://github.com/oppachan-art/device-forge.git
+cd device-forge
+```
+
+### Use it in chat
+
+If you want to use the command line only, [start the example](#build-your-first-report). For chat, build the installer once from the project folder.
 
 ```sh
 python3 scripts/tools/build_installer.py --out dist/device-forge-install.pyz
+```
+
+**For Codex**, install the skill with this command.
+
+```sh
 python3 dist/device-forge-install.pyz
 ```
 
-The installer places the skill in the Codex skills directory and reuses an isolated runtime in `~/.forge/device-forge-runtime` across installations using the same Python minor version. Chrome, Chromium or Edge provides PDF printing. If a browser is unavailable, setup installs a Playwright Chromium headless shell. ngspice setup supports macOS with Homebrew, Linux, and Windows with conda. Other systems need ngspice on PATH.
-
-With a copy-only skill host, first use of `python3 scripts/setup_runtime.py doctor` performs setup. See [report delivery](references/report-delivery.md) for the offline black-and-white HTML viewer, dimensioned drawings, electrical schematics, solver fields, downloadable CAD, and matching PDF. The viewer uses local fonts and embeds each distinct simulation surface once.
-
-In a new Codex chat, describe what you are building, how it will be used, and any known loads or size limits. For example:
-
-> $device-forge Design a clamp-mounted aluminium sensor arm that carries a 10 N downward load 72 mm from the clamp. Keep the tip displacement below 0.10 mm. Include the CAD, the load assumptions and a bench test plan.
-
-### As a skill
-
-Claude Code:
-
-```bash
-git clone https://github.com/oppachan-art/device-forge ~/.claude/skills/device-forge
-```
-
-For an app that takes a skill as a file, build one and upload it where that app accepts skills:
-
-```bash
-python3 scripts/tools/package_skill.py        # writes dist/device-forge.skill
-```
-
-### As a command-line tool
-
-```bash
-git clone https://github.com/oppachan-art/device-forge
-cd device-forge
-python3 scripts/forge.py doctor --install     # pip packages, plus ngspice on Linux
-python3 scripts/forge.py selftest             # 41 checks, about a minute
-```
-
-The original CLI was tested with Python 3.13 on Linux. The shared runtime and report workflow were also tested on Apple silicon with Python 3.14. Windows installation still needs verification. The standalone `forge.py doctor --install` command provisions ngspice on Linux.
-
-## Quick start
-
-### Generate a complete design review
-
-The [sensor-arm example](examples/sensor_arm/) combines a clamped aluminium arm and a low-pass input filter. From the repository root, run the following commands. The first invocation sets up the shared runtime if needed.
+**For Claude Code**, choose its skills folder as the destination.
 
 ```sh
-python3 scripts/setup_runtime.py eval examples/sensor_arm/design.py --render --out forge_out/sensor-arm
+python3 dist/device-forge-install.pyz --dest ~/.claude/skills
+```
+
+When the installer prints `Installed Device Forge in …`, open a new chat and paste the prompt above. In Codex you can also invoke the skill by typing `$device-forge`. Review the proposed dimensions and loads, then ask it to complete the design. Open the HTML report it returns to rotate the model, or use the PDF to review the drawings and results on paper.
+
+For a host that imports `.skill` files, run `python3 scripts/tools/package_skill.py` and import `dist/device-forge.skill`.
+
+## Build your first report
+
+The [sensor-arm example](examples/sensor_arm/) includes the arm and a small filter for its electrical signal. To reproduce the report without a chat app, get the project files from [Install](#install), then run the three steps in order from that folder. Use a Bash-compatible terminal, such as Terminal on macOS or Git Bash on Windows. The first step sets up the engineering tools automatically.
+
+**1. Build the arm and simulate the load.** This writes the CAD files, solver results and plots.
+
+```sh
+python3 scripts/setup_runtime.py eval examples/sensor_arm/design.py \
+    --render --out forge_out/sensor-arm
+```
+
+**2. Check the circuit and simulate the filter.** The first command checks which pins are connected, using a file called a *netlist*. The second uses ngspice to simulate the filter. Look for `f3db` near **159.15 Hz**, the frequency where the filter’s output falls to about 71% of its low-frequency amplitude.
+
+```sh
 python3 scripts/setup_runtime.py erc examples/sensor_arm/netlist.json
-python3 scripts/setup_runtime.py spice assets/spice/rc_lowpass.cir --json forge_out/sensor-arm/filter.json
-python3 scripts/setup_runtime.py report forge_out/sensor-arm --title "Sensor arm & input filter" \
-    --notes examples/sensor_arm/notes.md --netlist examples/sensor_arm/netlist.json \
-    --spice forge_out/sensor-arm/filter.json --out forge_out/sensor-arm/review
+python3 scripts/setup_runtime.py spice assets/spice/rc_lowpass.cir \
+    --json forge_out/sensor-arm/filter.json
 ```
 
-Open `forge_out/sensor-arm/review/report.html` to rotate the model, inspect the stress field, trace a circuit net, or download the STEP and STL. The adjacent `report.pdf` contains the drawings, solver results, assumptions and hand checks. To use your own design, replace the example inputs and pass each additional research document with `--notes`. For a mechanical-only design, omit the circuit commands and options.
+**3. Combine the results and notes.**
 
-### Run individual tools
-
-`calc`, `erc`, `power` and `bom` need only the Python standard library:
-
-```bash
-python3 scripts/forge.py calc led vs=3.3 vf=2.0 i=2m
-python3 scripts/forge.py erc examples/sensor_node/netlist.json
-python3 scripts/forge.py power examples/sensor_node/power.json
-python3 scripts/forge.py bom examples/sensor_node/netlist.json --out sensor_node_bom.csv
+```sh
+python3 scripts/setup_runtime.py report forge_out/sensor-arm \
+    --title "Sensor arm & input filter" \
+    --notes examples/sensor_arm/notes.md \
+    --netlist examples/sensor_arm/netlist.json \
+    --spice forge_out/sensor-arm/filter.json \
+    --out forge_out/sensor-arm/review
 ```
 
-With the toolchain installed (`doctor --install`):
+**Open `forge_out/sensor-arm/review/report.html` in your browser.** It works offline. Rotate the arm, switch to the stress view, or select a circuit connection to highlight all the pins that share it.
 
-```bash
-# lay out a 40 x 30 mm board from that circuit (about 4 s): Gerbers, drills, previews, .kicad_pcb
-sh examples/sensor_node/make_pcb.sh out/pcb
+| File inside `forge_out/sensor-arm/` | What to do with it |
+| --- | --- |
+| `review/report.pdf` | Share or print the drawings, schematic, simulation results and research notes. |
+| `part.step` | Open the solid model in a CAD editor. |
+| `part.stl` | Open the surface mesh in a slicer or 3D viewer. |
+| `result.json` | Inspect the numerical results, mesh details and warnings. |
 
-# simulate a part: aluminium cantilever arm, 20 N at the tip
-python3 scripts/forge.py eval examples/cantilever_sizing/design.py --out out/cantilever
+## Use your own design
 
-# size that arm for minimum mass, within a deflection and a stress limit
-python3 scripts/forge.py optimize examples/cantilever_sizing/design.py \
-    --config examples/cantilever_sizing/opt.json --out out/opt
-```
+Start with the [design brief template](assets/spec_template.md) and the [parametric model template](assets/design_template.py). Point `eval` at your model and give each design its own output folder. Pass your research and hand checks to `report` with one `--notes` option per Markdown file. For a mechanical-only project, skip the circuit step and omit `--netlist` and `--spice`. [Report guide](references/report-delivery.md).
 
-The cantilever example reports a tip deflection of 0.894 mm. The beam formula `4PL³/(E·b·h³)` gives 0.896 mm for the same arm. Agreement like this is what `eval` asks you to check by hand before you believe any simulation.
+| If you want to… | Use | Example or guide |
+| --- | --- | --- |
+| Simulate a part, compare dimensions or check 3D-print fit | `eval`, `optimize`, `printcheck` | [Cantilever sizing example](examples/cantilever_sizing/) |
+| Check wiring, calculate power or create a parts list | `erc`, `calc`, `spice`, `power`, `bom` | [Electronics guide](references/electronics.md) |
+| Lay out a printed circuit board (PCB) and export fabrication files | `pcb`, `kicad-net` | [Sensor-node board](examples/sensor_node/) and [PCB guide](references/pcb.md) |
+| Study other designs or save lessons from a prototype | `learn` | [Learning guide](references/learning.md) |
 
-The sizing run converges on an arm 3.0 mm wide and 6.74 mm thick (5.46 g), with deflection 1.26 mm against a 1.5 mm limit and stress 44.2 MPa against 45 MPa. The hand calculation in the example's docstring gives 6.73 mm and 5.45 g.
+For a quick check with Python alone, run `python3 scripts/forge.py calc rc r=1k c=1u`. It prints the formula for the example filter and its calculated cutoff of about 159.15 Hz. To see the available options for a command, append `--help`, as in `python3 scripts/forge.py report --help`.
 
-## What is in it
+## Setup help
 
-| Command | What it does |
-|---|---|
-| `doctor` | Checks the toolchain; `--install` sets it up |
-| `selftest` | 41 checks, about a minute: CAD, meshing and the solver against closed-form answers, SPICE, the PCB tools, print checks |
-| `eval` | Builds a parametric `design.py`, meshes it, runs static, thermal and modal cases, writes STEP, STL, `result.json` and pictures |
-| `report` | Builds a self-contained interactive HTML review and a printable PDF from an evaluated model, research notes, and optional circuit evidence |
-| `optimize` | Surrogate-assisted sizing loop. Every result it reports comes from a real solver run |
-| `printcheck` | FDM print check of an STL, STEP or `design.py`: bed fit, overhang per orientation, thin walls, flat roofs, best orientation |
-| `calc` | Hand calculations that print their formula: `led divider i2c ldo trace battery rc decoupling` |
-| `erc` | Electrical rule check of a netlist written as code |
-| `power` | Power budget, regulator margin, battery life |
-| `spice` | Runs an ngspice batch deck and prints its `.meas` results |
-| `bom` | BOM as CSV, with unverified parts flagged |
-| `kicad-net` | KiCad netlist with real KiCad footprint ids |
-| `pcb` | Places, routes and design-rule-checks a 2-layer board; writes Gerbers, drills, pick-and-place, `.kicad_pcb` and previews |
-| `learn` | Studies public open designs, keeps lessons from your own projects |
-
-Also included: reference notes for the agent (`references/`), starting templates (`assets/`), four worked examples (`examples/`), 150 KiCad footprints as pad data, and measurements of what real printed parts and boards look like, taken from fourteen open-hardware projects (numbers only).
-
-## How the agent workflow runs
-
-1. **Spec.** A vague prompt becomes a spec with numbers, a source for each, and a scored choice between concepts.
-2. **Mechanical loop.** Parametric CAD, then simulate, resize automatically, change the shape by judgement, and re-simulate until the targets are met with margin or the gains stop.
-3. **Electronics.** Block diagram, power budget, parts with datasheet-verified ratings, a netlist checked by `erc`, risky stages simulated, BOM.
-4. **PCB.** Auto place and route, design-rule check, fabrication files, files read back with an independent parser.
-5. **Report.** Results with their labels, risks, the three things most likely to be wrong, and a physical test plan.
-
-The details, including the rules that keep the agent honest, are in [`SKILL.md`](SKILL.md).
+- **Python can’t open a script.** Run the commands from the extracted or cloned `device-forge` folder. You should see `SKILL.md`, `scripts` and `examples` together there.
+- **First run.** Setup needs an internet connection to download dependencies. It shares one runtime per Python minor version under `~/.forge/device-forge-runtime`. PDF export uses an installed Chrome, Chromium or Edge browser, or downloads a headless Chromium browser if needed.
+- **A dependency is missing.** From the project folder, run `python3 scripts/setup_runtime.py --install doctor` to repair and check the runtime. The final `capabilities` line shows which tools are ready. Run `python3 scripts/setup_runtime.py selftest` for the engineering checks.
+- **ngspice setup.** Automatic installation supports Linux on x86-64 and ARM64, macOS with Homebrew, and Windows with conda. You can also put ngspice on your executable search path. The CLI has been tested on Linux and the report workflow on Apple silicon. Windows setup still needs verification.
+- **Saved data.** Project outputs go to the folder you pass to `--out`. Saved lessons and design studies go in `~/.device-forge`. Set `DEVICE_FORGE_MEMORY` to choose a different location.
 
 ## What it cannot do
 
-- **Simulation** is linear static, steady heat and vibration modes. There is no contact, plasticity, fatigue, buckling, impact dynamics, fluid flow or electromagnetics. Use a hand calculation or a physical test for those.
-- **Meshing** is solid tetrahedra with an element budget. Thin-walled parts can be under-resolved, and the tool warns when they are.
-- **PCB** is two layers with parts on the top side. No high-speed, RF, impedance control or mains creepage. Footprints are generated from standard dimensions or read from a 2020 snapshot of KiCad's library, not copied from manufacturer drawings. The `.kicad_pcb` file was written and read back by a library and never opened in KiCad. The Gerbers were checked by an independent parser, not by a fab's CAM. The output is a rule-checked starting layout, not a certified board.
-- **Not a sign-off.** Anything mains-powered, medical, automotive, aerospace, lifting people, or heavy on lithium cells needs qualified review. Nothing here is a safety claim.
-- **Patterns and norms** come from fourteen open hobby-scale and research designs. They are typical values to start from, not a standard.
+- **Mechanical simulation** covers linear static loading, steady heat transfer and vibration modes. Contact, plastic deformation, fatigue, buckling, impacts, fluid flow and electromagnetics need another analysis or a physical test. Thin walls can be under-resolved by the tetrahedral mesh. Check mesh warnings and compare results at a finer resolution. [Simulation guide](references/simulation-playbook.md).
+- **Board layout** supports two copper layers and top-side components. High-speed signals, radio-frequency circuits, controlled impedance and mains creepage need separate checks. Footprints come from standard dimensions or a 2020 KiCad snapshot. Verify them against the part datasheets, open the board in KiCad and run the fabricator’s checks. Device Forge reads the exported board and Gerbers back with software libraries. [Board review guide](references/pcb.md).
+- **Design evidence** distinguishes assumptions, calculations and simulations from measurements. The built-in reference values come from fourteen hobby and research projects. Safety-critical work, including mains power, medical devices, vehicles, aircraft, equipment that lifts people and large lithium battery packs, needs qualified review and physical validation. [Source designs and measurements](references/open-hardware-norms.md).
 
-## What it touches on your machine
+## Contributing and licensing
 
-- It writes lessons and studied designs to `~/.device-forge` (set `DEVICE_FORGE_MEMORY` to move it) and tools to `~/.forge`.
-- The installer and runtime setup download dependencies and, when needed, ngspice and a headless browser. `learn fetch` clones the public GitHub repository you supply. Generated HTML reports open offline.
-- Some packages it installs have their own licences, some copyleft or restrictive. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Bug reports, verified examples and platform test results are welcome. [Contribution guide](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md).
 
-## Repository layout
-
-```
-SKILL.md              the workflow the agent follows
-scripts/forge.py      command-line entry point
-scripts/forgelib/     the toolchain: CAD, mesher, solver, ERC, PCB, SPICE, print check, learn
-scripts/tools/        maintainer tools: package the skill, rebuild the data files
-references/           notes the agent reads when it needs them
-assets/               templates, SPICE decks, KiCad footprint data, norms data
-examples/             bracket, cantilever sizing, sensor node PCB, sensor arm design review
-tests/                fast checks; run python3 tests/test_smoke.py
-LICENSES/             licence texts (REUSE layout)
-```
-
-## Contributing
-
-Everyone is welcome, and you do not need to ask first. Small, checked changes are the most useful kind: a bug with a minimal failing case, a datasheet-verified example, a footprint, a machine pattern, a test on macOS or Windows. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-
-## Licence
-
-- Code, documentation and examples: [MIT](LICENSE).
-- `assets/footprints/`: pad data derived from the official KiCad library, CC-BY-SA-4.0 with the KiCad libraries exception. Keep its `NOTICE.md` with it. Boards you design using it are covered by the exception.
-- `assets/norms/` and `references/open-hardware-norms.md`: measurements of other projects' published files, numbers only, with each project's name, licence and commit.
-
-The repository follows the [REUSE](https://reuse.software) layout; see `REUSE.toml` and `LICENSES/`. Details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-This software comes with no warranty. You are responsible for what you build with it.
+Version 0.6.1. Code, documentation and examples use the [MIT licence](LICENSE). Bundled KiCad footprint data uses CC BY-SA 4.0 with the KiCad libraries exception. [Footprint notice](assets/footprints/NOTICE.md) · [Third-party licences](THIRD_PARTY_NOTICES.md).
