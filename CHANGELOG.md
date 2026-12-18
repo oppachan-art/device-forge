@@ -4,6 +4,7 @@ All notable changes are listed here, newest first. The version is in `VERSION`.
 
 ## Unreleased
 
+- Add `nonlinear` and `impact` simulation cases, solved by CalculiX when it is installed: large deflection, J2 plasticity, frictionless contact with rigid planes, and drops onto a rigid floor with the force-time curve, peak deceleration and rebound. Checked against closed-form answers (elastica, a bar pulled past yield with hardening, a rigid platen, the wave solution of a bar hitting a wall, Hertz contact). `doctor` reports CalculiX and `selftest` runs two exact checks.
 - Ship offline HTML and printable PDF design reports with interactive geometry, net-label schematics, simulation evidence, and research. Reports use a monochrome layout, indexed simulation surfaces, and a lightweight static print view. The compact installer provisions a reusable runtime.
 - Add a runnable sensor-arm and filter example with the CAD source, netlist, hand checks and commands to reproduce both reports.
 - Show static model views when the interactive renderer is unavailable. Expose full subcommand help before toolchain installation and explain missing calculator parameters at the command line.

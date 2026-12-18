@@ -100,6 +100,18 @@ def _version():
         return "unknown"
 
 
+def find_ccx():
+    """CalculiX executable (optional: nonlinear and impact cases), or None. Mirrors ccx.find_ccx without importing numpy."""
+    env = os.environ.get("DEVICE_FORGE_CCX")
+    if env and os.path.exists(env):
+        return env
+    for name in ("ccx", "ccx_2.21", "ccx_2.20", "ccx_2.19", "ccx_static"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
 def run(install=False, as_json=False):
     report = {"device_forge": _version(), "python": sys.version.split()[0], "platform": platform.platform(), "cpus": os.cpu_count(),
               "modules": {}, "ngspice": None}
@@ -134,6 +146,9 @@ def run(install=False, as_json=False):
         "kicad_export": report["modules"]["kiutils"]["ok"],
         "gerber_check": report["modules"]["gerbonara"]["ok"],
     }
+    ccx = find_ccx()
+    report["calculix"] = ccx
+    cap["nonlinear_impact"] = bool(ccx) and cap["fem"]
     report["capabilities"] = cap
     if as_json:
         print(json.dumps(report, indent=2))
@@ -143,5 +158,6 @@ def run(install=False, as_json=False):
         for mod, r in report["modules"].items():
             print("  %-10s %-4s %s" % (mod, "ok" if r["ok"] else "MISSING", "" if r["ok"] else "(%s) -> needed for %s" % (r["why"], r["needed_for"])))
         print("  %-10s %-4s %s" % ("ngspice", "ok" if ng else "MISSING", ng or report.get("ngspice_install_error", "run with --install, or use analytic calcs in forge calc")))
+        print("  %-10s %-4s %s" % ("calculix", "ok" if ccx else "MISSING", ccx or "optional, for nonlinear and impact cases: apt-get install calculix-ccx"))
         print("capabilities: " + ", ".join("%s=%s" % (k, "yes" if v else "NO") for k, v in cap.items()))
     return cap

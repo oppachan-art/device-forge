@@ -545,7 +545,10 @@ def solve_modal(model, case, mat, keep_fields=False):
 
 def run_case(model, case, mat, keep_fields=False):
     kind = case.get("type", "static")
+    if kind in ("nonlinear", "impact"):
+        from . import ccx                      # CalculiX is an optional external program, imported only when asked for
+        return (ccx.solve_nonlinear if kind == "nonlinear" else ccx.solve_impact)(model, case, mat, keep_fields=keep_fields)
     fn = {"static": solve_static, "thermal": solve_thermal, "modal": solve_modal}.get(kind)
     if fn is None:
-        raise ValueError("unknown case type %r (use static / thermal / modal)" % kind)
+        raise ValueError("unknown case type %r (use static / thermal / modal / nonlinear / impact)" % kind)
     return fn(model, case, mat, keep_fields=keep_fields)

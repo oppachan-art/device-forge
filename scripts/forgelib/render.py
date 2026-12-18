@@ -1,4 +1,5 @@
-"""Headless renders (matplotlib) so the design can be *looked at*: geometry, stress, deformation, temperature."""
+"""Headless renders (matplotlib) so the design can be *looked at*: geometry, stress, deformation, temperature,
+mode shapes and the force-time curve of an impact."""
 import os
 
 import numpy as np
@@ -13,6 +14,7 @@ def _plt():
 
 
 VIEWS = (("iso", 24, -58), ("front", 0, -90), ("top", 90, -90))
+STRESS_TYPES = ("static", "nonlinear", "impact")          # cases whose result is a von Mises field
 
 
 def _draw(tri_xyz, colors, out, title, cbar=None, views=VIEWS, size=(13.5, 4.6)):
@@ -77,24 +79,30 @@ def render_case(model, res, case, base_path):
     """Write <base_path>_*.png for one simulation case."""
     f = res.get("fields", {})
     outs = []
-    if res["type"] == "static" and f:
+    if res["type"] in STRESS_TYPES and f:
+        kind = res["type"]
         tri, owner = _surface(model)
         vm = f["vm_el_max"][owner]
         vmax = float(np.percentile(f["vm_el_max"], 99.7))
         colors, sm = _scalar_colors(vm, 0.0, max(vmax, 1e-9))
         m = res["metrics"]
+        what = {"static": "von Mises stress", "nonlinear": "von Mises stress at load factor %.3g" % m.get("load_factor_reached", 1.0),
+                "impact": "von Mises stress, envelope over the saved instants of the impact"}[kind]
         outs.append(_draw(tri, colors, base_path + "_stress.png",
-                          "von Mises stress   peak %.1f MPa, p99 %.1f MPa   (colour scale clipped at p99.7 = %.1f MPa; "
-                          "peaks at supports/load points are often numerical singularities)" % (m["max_vm_MPa"], m["vm_p99_MPa"], vmax),
+                          "%s   peak %.1f MPa, p99 %.1f MPa   (colour scale clipped at p99.7 = %.1f MPa; "
+                          "peaks at supports/load points are often numerical singularities)" % (what, m["max_vm_MPa"], m["vm_p99_MPa"], vmax),
                           cbar=(sm, "von Mises [MPa]")))
         diag = float(np.linalg.norm(model.bbox[1] - model.bbox[0]))
         umax = float(f["umag"].max())
         scale = 0.06 * diag / umax if umax > 0 else 1.0
         tri_d, _ = _surface(model, deform=f["U"] * scale)
         colors2, sm2 = _scalar_colors(f["umag"][model.mesh.facets[:, model.bfacets]].mean(axis=0), 0.0, max(umax, 1e-12), "viridis")
+        note = ", rigid-body motion removed, at the instant of peak stress" if kind == "impact" else ""
         outs.append(_draw(tri_d, colors2, base_path + "_deformed.png",
-                          "displacement, deformation magnified x%.0f   max %.3f mm" % (scale, umax),
+                          "displacement%s, deformation magnified x%.0f   max %.3f mm" % (note, scale, umax),
                           cbar=(sm2, "|u| [mm]")))
+        if kind == "impact" and res.get("contact_history"):
+            outs.append(_force_plot(res, base_path + "_force.png"))
     elif res["type"] == "thermal" and f:
         tri, _ = _surface(model)
         Tv = f["T"][model.mesh.facets[:, model.bfacets]].mean(axis=0)
@@ -103,7 +111,7 @@ def render_case(model, res, case, base_path):
         outs.append(_draw(tri, colors, base_path + "_temperature.png",
                           "temperature   max %.1f C   min %.1f C" % (m["T_max_C"], m["T_min_C"]),
                           cbar=(sm, "T [C]")))
-    elif res["type"] == "modal" and f:
+    elif res["type"] in ("modal", "buckling") and f:
         U = f["mode1_U"]
         diag = float(np.linalg.norm(model.bbox[1] - model.bbox[0]))
         mag = np.linalg.norm(U, axis=0)
@@ -111,10 +119,41 @@ def render_case(model, res, case, base_path):
         tri_d, _ = _surface(model, deform=U * scale)
         vals = mag[model.mesh.facets[:, model.bfacets]].mean(axis=0)
         colors, sm = _scalar_colors(vals, 0.0, float(mag.max()), "viridis")
+        head = ("mode 1 shape at %.1f Hz" % res["freq_Hz"][0] if res["type"] == "modal"
+                else "buckling mode 1 (load factor %.3g)" % res["factors"][0])
         outs.append(_draw(tri_d, colors, base_path + "_mode1.png",
-                          "mode 1 shape at %.1f Hz (relative amplitude, magnified for display)" % res["freq_Hz"][0],
-                          cbar=(sm, "relative |u|")))
+                          head + " (relative amplitude, magnified for display)", cbar=(sm, "relative |u|")))
     return outs
+
+
+def _force_plot(res, out):
+    """Contact force against time for an impact case, with the peak marked."""
+    plt, _ = _plt()
+    h = res["contact_history"]
+    t = np.asarray(h["t_s"]) * 1e3
+    F = np.asarray(h.get("force_smoothed_N", h["force_N"]))
+    m = res["metrics"]
+    fig, ax = plt.subplots(figsize=(7.5, 3.2), dpi=120)
+    if "force_smoothed_N" in h:
+        ax.plot(t, h["force_N"], lw=0.7, color="#1f5f8b", alpha=0.35, label="solver output, every increment")
+    ax.plot(t, F, lw=1.4, color="#1f5f8b", label="averaged over %.2g ms" % (m.get("force_smoothing_window_s", 0.0) * 1e3))
+    ax.fill_between(t, 0, F, color="#1f5f8b", alpha=0.12)
+    ax.legend(fontsize=7, frameon=False)
+    k = int(np.argmax(F))
+    ax.plot([t[k]], [F[k]], "o", color="#b5391f")
+    ax.annotate("peak %.0f N = %.0f g" % (m["peak_contact_force_N"], m.get("peak_decel_g") or 0.0), (t[k], F[k]),
+                textcoords="offset points", xytext=(8, -4), fontsize=8)
+    ax.set_xlabel("time [ms]", fontsize=8)
+    ax.set_ylabel("force on the rigid plane [N]", fontsize=8)
+    ax.tick_params(labelsize=8)
+    ax.set_title("impact: force against time (impulse %.3g N s, rebound %.2f)" % (m["impulse_Ns"], m.get("restitution") or 0.0),
+                 fontsize=9)
+    ax.grid(alpha=0.25)
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
 
 
 def render_geometry_shape(shape, out, h=1.0):
@@ -136,7 +175,7 @@ def render_result(res, out_dir):
         data = case.get("fields")
         if data:
             triangles, owners = _surface(model)
-            if case["type"] == "static":
+            if case["type"] in STRESS_TYPES:
                 values = data["vm_el_max"][owners]
             else:
                 nodal = data["T"] if case["type"] == "thermal" else np.linalg.norm(data["mode1_U"], axis=0)

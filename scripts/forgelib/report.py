@@ -149,7 +149,8 @@ def fields_for_viewer(run, result):
     if "surface_fields" not in result["files"]:
         return fields
     labels = {"static": ("Von Mises stress", "MPa"), "thermal": ("Temperature", "°C"),
-              "modal": ("Mode 1", "relative amplitude")}
+              "modal": ("Mode 1", "relative amplitude"), "buckling": ("Buckling mode 1", "relative amplitude"),
+              "nonlinear": ("Von Mises stress (nonlinear)", "MPa"), "impact": ("Von Mises stress (impact envelope)", "MPa")}
     with np.load(run / "surface_fields.npz", allow_pickle=False) as saved:
         for index, (name, case) in enumerate(result["cases"].items()):
             if "surface_field" not in case:
@@ -228,7 +229,9 @@ def fmt(value):
 
 def condition_rows(conditions):
     groups = {"fixed": "Displacement constraint", "loads": "Applied load", "sources": "Heat source",
-              "flux": "Surface heat input", "fixed_T": "Fixed temperature", "convection": "Convection"}
+              "flux": "Surface heat input", "fixed_T": "Fixed temperature", "convection": "Convection",
+              "contact": "Rigid plane", "drop_height_mm": "Drop height (mm)", "velocity_mm_s": "Impact velocity (mm/s)",
+              "plasticity": "Plastic material"}
     labels = {"force": ("Force", "N"), "value": ("Displacement", "mm"), "pressure": ("Pressure", "MPa"),
               "torque": ("Torque", "N·mm"), "T": ("Temperature", "°C"), "T_amb": ("Ambient", "°C"),
               "power_W": ("Power", "W"), "h_Wm2K": ("Film coefficient", "W/(m²·K)")}
@@ -256,7 +259,14 @@ def simulation(run, result):
              "vm_p99_MPa": "99th percentile stress (MPa)", "sf_peak": "Yield / peak stress",
              "sf_p99": "Yield / 99th percentile stress", "strain_energy_mJ": "Strain energy (mJ)",
              "equilibrium_err_pct": "Force imbalance (%)", "energy_balance_err_pct": "Heat imbalance (%)",
-             "mass_g": "Mesh mass (g)"}
+             "mass_g": "Mesh mass (g)", "max_peeq": "Largest plastic strain", "plastic_volume_pct": "Volume that yielded (%)",
+             "load_factor_reached": "Load factor reached", "collapse_load_factor": "Load factor where it stopped",
+             "contact_force_N": "Force on the rigid plane (N)", "max_penetration_mm": "Overlap with the rigid plane (mm)",
+             "residual_disp_mm": "Residual displacement after unloading (mm)",
+             "max_peeq_after_unload": "Plastic strain after unloading", "peak_contact_force_N": "Peak impact force (N)",
+             "peak_decel_g": "Peak deceleration (g)", "impulse_Ns": "Impulse (N·s)", "momentum_in_Ns": "Momentum before impact (N·s)",
+             "restitution": "Rebound (coefficient of restitution)", "contact_duration_s": "Contact duration (s)",
+             "kinetic_energy_in_mJ": "Kinetic energy before impact (mJ)", "converged": "Solver finished (1 = yes)"}
     for name, case in result["cases"].items():
         metrics = []
         material = case.get("material") or {}
@@ -265,8 +275,8 @@ def simulation(run, result):
             prop_keys = (("E_GPa", "Young’s modulus (GPa)"), ("nu", "Poisson ratio"),
                          ("density_kgm3", "Density (kg/m³)"), ("k_WmK", "Thermal conductivity (W/m·K)"))
             metrics.extend((label, fmt(material[key])) for key, label in prop_keys if material.get(key) is not None)
-        if "applied_N" in case:
-            for key, label in (("applied_N", "Applied force"), ("reaction_N", "Support reaction")):
+        for key, label in (("applied_N", "Applied force"), ("reaction_N", "Support reaction")):
+            if case.get(key) is not None:
                 components = ", ".join(f"{v:.4g}" if abs(v) > 1e-8 else "0" for v in case[key])
                 metrics.append((f"{label} (x, y, z · N)", components))
         for key, value in case["metrics"].items():
@@ -277,7 +287,7 @@ def simulation(run, result):
         mesh = case["mesh"]
         detail = f'{mesh["n_tets"]:,} tetrahedra · {mesh["backend"]} · nominal size {mesh["h_mm"]:.3g} mm'
         plots = []
-        for suffix in ("stress", "deformed", "temperature", "mode1"):
+        for suffix in ("stress", "deformed", "force", "temperature", "mode1"):
             stem = f"{name}_{suffix}"
             if stem in result["files"]:
                 plots.append(image(run / Path(result["files"][stem]).name, f"{name} {suffix}", plot=True))

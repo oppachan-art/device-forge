@@ -4,7 +4,7 @@ Read this before writing `cases(p)` in `design.py`. It documents exactly what th
 
 ## Contents
 1. Which analysis answers which question
-2. Case format (static, thermal, modal)
+2. Case format (static, thermal, modal, nonlinear, impact)
 3. Region selectors
 4. Metrics you can constrain
 5. Choosing loads and safety factors
@@ -22,7 +22,9 @@ Read this before writing `cases(p)` in `design.py`. It documents exactly what th
 | Will it break / bend too much when loaded? | `static` | Linear elastic. Compare peak stress with yield / safety factor. |
 | Will it overheat? Where is the hot spot? | `thermal` (steady) | You must supply power and a heat path (convection or a fixed-temperature surface). |
 | Will it rattle / resonate with the motor, fan, vehicle? | `modal` | Keep the first frequency at least 2x above the strongest excitation. |
-| Drop, snap-fit, impact, fatigue, buckling, contact, creep, fluid flow | not available | Use a hand calculation or a physical test and say so in the report. A static equivalent (mass x deceleration) is a screening check only. |
+| Does it yield? How far does it bend when the deflection is large? What does a rigid stop or platen do to the load path? | `nonlinear` (needs CalculiX) | Large displacements, J2 plasticity for metals, frictionless contact with rigid planes. |
+| How hard does it hit when dropped on a rigid floor? | `impact` (needs CalculiX) | Force against time, peak deceleration, rebound, stress envelope. |
+| Part-to-part contact, friction, snap-fit, fatigue, buckling, creep, fracture, fluid flow | not available | Use a hand calculation or a physical test and say so in the report. A static equivalent (mass x deceleration) is a screening check only. |
 
 ## 2. Case format
 
@@ -66,6 +68,38 @@ Needs a way for heat to leave (`convection` or `fixed_T`). The solver reports an
 "shake": {"type": "modal", "n_modes": 4, "fixed": [ {"region": R_mount} ]}
 ```
 Leave out `fixed` for a free-free body (rigid-body modes are skipped). Attached masses (PCB, battery, motor) are not modeled automatically: model them as solids with the right total mass in `build_sim`, or add the mass by adjusting the density of a block. Frequencies for the bare part are an upper bound.
+
+### Nonlinear (needs CalculiX)
+```python
+"crush": {"type": "nonlinear",
+          "plasticity": {"tangent_MPa": 1000},          # false (default) = elastic, true = perfectly plastic at the yield strength
+          "nlgeom": True,                               # large displacements (default; contact always uses them)
+          "load_factor": 1.5,                           # multiplies every load and prescribed displacement
+          "fixed": [{"region": R_base, "dofs": "xyz"},
+                    {"region": R_top, "dofs": "z", "value": -0.5, "name": "press"}],   # value = imposed displacement (mm)
+          "loads": [{"region": R_tip, "force": [0, -80, 0]}],      # force / pressure / gravity / accel_g, as in a static case
+          "contact": [{"plane": {"normal": [0, 0, 1], "at": 0.0}, "region": R_foot, "travel_mm": 0.02}],
+          "unload": True,                               # a second step that removes the load: residual displacement and plastic strain
+          "increments": {"initial": 0.1, "max": 0.2}}
+```
+Solved by CalculiX on a quadratic version of the same tetrahedral mesh, so `build_sim`, regions and probes work as in a static case. Plasticity is J2 with isotropic hardening: `tangent_MPa` is the slope of a line after yield (up to `max_strain`, default 0.2), or give a full `"curve": [[stress_MPa, plastic_strain], ...]` starting at strain 0, or `"yield_MPa"` to override the material. It is meant for metals; for a printed plastic it is a rough stand-in and the result says so.
+
+A contact `plane` is rigid and frictionless. `normal` points from the plane toward the part; place the plane with `at` (distance from the origin along the normal), `point`, or `gap_mm` (distance below the part's lowest point, 0 = touching). `region` limits which surface may touch, `search_mm` drops nodes farther than that from the plane, `travel_mm` moves the plane toward the part during the step (a platen) and a plane without it stays fixed. The contact spring defaults to 30 x E x (local element size); give `stiffness_N_per_mm` to change it and check `max_penetration_mm` stays a small fraction of an element.
+
+Metrics: `max_disp_mm`, `max_vm_MPa`, `vm_p99_MPa`, `sf_peak`, `sf_p99`, `contact_force_N`, `max_penetration_mm`, `reaction_N` and `reactions` (one force per support you gave a `name`), `max_peeq` and `plastic_volume_pct` for plastic cases, `residual_disp_mm` and `max_peeq_after_unload` with `unload`, `converged` (1 or 0) and `load_factor_reached`. If the load cannot be held, `converged` is 0 and `collapse_load_factor` says where the solver stopped.
+
+What was checked against exact answers: large deflection of a cantilever (within 0.4% of the elastica, where linear theory is 9 to 28% off), the force of a bar pulled past yield with hardening (exact), a rigid platen (0.4%), and Hertz contact of a sphere (force within 0.4%). Two limits to respect: a limit load found by non-convergence on a tetrahedral mesh runs 10 to 15% above beam theory (the unsafe side), so check the part at `load_factor` 1.5 instead of reading a collapse load as a margin; and the peak stress of a sharp contact is read at integration points and comes out about 12% low unless the mesh is refined there.
+
+### Impact (needs CalculiX)
+```python
+"drop": {"type": "impact",
+         "drop_height_mm": 300,                         # or "velocity_mm_s": [0, 0, -2425]
+         "contact": [{"plane": {"normal": [0, 0, 1], "gap_mm": 0.0}}],     # the floor: required
+         "duration_s": 0.002, "steps": 400, "snapshots": 30}               # all optional
+```
+The part falls freely, touches a rigid frictionless floor and rebounds. It reports the force on the floor at every time increment (`contact_history`, plotted as `<case>_force.png`), `peak_contact_force_N`, `peak_decel_g`, `impulse_Ns`, `restitution`, `contact_duration_s` and a stress envelope over `snapshots` saved instants. Implicit time stepping rings at first contact (the raw force spikes to about twice the true value for a stiff flat impact), so the reported peak is the force averaged over a few increments; the raw maximum is kept as `peak_contact_force_raw_N` and a warning says when they differ by more than 30%. Check against a hand calculation: a stiff part stopping from speed v has a mean force of about m v / (contact time).
+
+Checked against the wave solution of a bar hitting a wall: plateau force within 0.1% and contact time within 0.5% of the theory, rebound 7% low (numerical damping). The default duration is long enough for the stress wave to cross the part about three times; the element size sets the time step, so keep at least 15 to 20 increments inside the contact (raise `steps` otherwise). Real drops depend on orientation, floor and padding: a rigid floor is the worst case for force, and the result is a screening number until a real drop has been tested.
 
 ## 3. Region selectors
 

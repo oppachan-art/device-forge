@@ -106,6 +106,7 @@ def run():
     _row(rows, "thermal: energy balance", tm["energy_balance_err_pct"] < 1.0,
          "imbalance %.4f%%" % tm["energy_balance_err_pct"])
 
+    _nonlinear(rows)
     _electronics(rows)
     _pcb(rows)
     _pcb_library(rows)
@@ -115,6 +116,48 @@ def run():
     bad = [r for r in rows if not r[1]]
     print("\n%d/%d checks passed in %.1fs" % (len(rows) - len(bad), len(rows), time.time() - t_start))
     return not bad
+
+
+def _nonlinear(rows):
+    """Nonlinear cases need CalculiX; both checks use closed-form answers (a bar with linear hardening, a rigid platen)."""
+    from . import ccx, fem, materials, meshing
+    import cadquery as cq
+    if not ccx.find_ccx():
+        _row(rows, "nonlinear: CalculiX checks", True, "SKIPPED: CalculiX not installed (optional; apt-get install calculix-ccx)")
+        return
+    mat = materials.resolve("Al6061-T6")
+    E, sy, H = mat["E"], mat["yield"], 1000.0
+    sym = [{"region": {"plane": {"axis": "x", "at": 0.0}}, "dofs": "x"}, {"region": {"plane": {"axis": "y", "at": 0.0}}, "dofs": "y"}]
+
+    def model_of(shape, h):
+        nodes, tets, info = meshing.mesh_shape(shape, h)
+        return fem.Model(nodes, tets, info["geom_tol"], info)
+
+    # tension bar past yield with linear hardening: force = A (sy + H (strain - sy/E) / (1 + H/E)) is exact for uniform stress
+    L0, a, d = 40.0, 10.0, 0.8
+    bar = model_of(cq.Workplane("XY").box(a / 2, a / 2, L0, centered=False).val(), 5.0)
+    case = {"type": "nonlinear", "nlgeom": False, "plasticity": {"tangent_MPa": H},
+            "fixed": sym + [{"region": {"plane": {"axis": "z", "at": 0.0}}, "dofs": "z"},
+                            {"region": {"plane": {"axis": "z", "at": L0}}, "dofs": "z", "value": d, "name": "pull"}]}
+    r = fem.run_case(bar, case, mat)
+    eps = d / L0
+    force = 4 * a * a / 4 * (sy + H * (eps - sy / E) / (1 + H / E))
+    got = 4 * r["metrics"]["reactions"]["pull"]
+    _row(rows, "nonlinear: plastic bar force", abs(got - force) / force < 0.01,
+         "FEM %.1f N vs closed form %.1f N (%+.2f%%), strain %.4f past yield strain %.4f" % (got, force, (got - force) / force * 100, eps, sy / E))
+
+    # a block pressed by a rigid plane: contact force = E A d / L
+    Lz, w, dz = 20.0, 10.0, 0.02
+    blk = model_of(cq.Workplane("XY").box(w, w, Lz, centered=False).val(), 4.0)
+    case = {"type": "nonlinear", "plasticity": False,
+            "fixed": sym + [{"region": {"plane": {"axis": "z", "at": Lz}}, "dofs": "z"}],
+            "contact": [{"plane": {"normal": [0, 0, 1], "at": 0.0}, "travel_mm": dz, "region": {"plane": {"axis": "z", "at": 0.0}}}],
+            "increments": {"initial": 0.5, "max": 0.5}}
+    r = fem.run_case(blk, case, mat)
+    exact = E * w * w * dz / Lz
+    got = r["metrics"]["contact_force_N"]
+    _row(rows, "nonlinear: rigid platen contact force", abs(got - exact) / exact < 0.02,
+         "FEM %.1f N vs E A d / L = %.1f N (%+.2f%%)" % (got, exact, (got - exact) / exact * 100))
 
 
 def _neck_part():

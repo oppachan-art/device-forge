@@ -5,7 +5,7 @@ design.py contract (see assets/design_template.py):
     MATERIAL  = "Al6061-T6"  used for mass; each case may name its own material
     build(p)     -> cadquery Workplane / Assembly / Shape: ONE connected solid (the real part)
     build_sim(p) -> optional simplified or symmetric solid that is meshed instead of build(p)
-    cases(p)     -> {"name": {"type": "static" | "thermal" | "modal", ...}}   (optional)
+    cases(p)     -> {"name": {"type": "static" | "thermal" | "modal" | "nonlinear" | "impact", ...}}   (optional)
 
 Metric names are flat strings: cad.mass_g, cad.bbox_x, <case>.max_disp_mm, <case>.probe.<name>, ...
 Keys of the returned dict that start with "_" hold live objects for rendering and are never serialised.
@@ -13,6 +13,7 @@ Keys of the returned dict that start with "_" hold live objects for rendering an
 import json
 import math
 import os
+import re
 import time
 import traceback
 
@@ -23,9 +24,10 @@ CAD_KEYS = ("volume_mm3", "area_mm2", "bbox_x", "bbox_y", "bbox_z", "mass_g")
 
 def _flatten(prefix, metrics, out):
     for k, v in metrics.items():
-        if k == "probes":
+        if k in ("probes", "reactions"):
+            label = "probe" if k == "probes" else "reaction"      # reactions: force on each named support, N
             for pk, pv in v.items():
-                out["%s.probe.%s" % (prefix, pk)] = pv
+                out["%s.%s.%s" % (prefix, label, pk)] = pv
         elif v is not None:
             out["%s.%s" % (prefix, k)] = v
 
@@ -114,7 +116,8 @@ def evaluate(design, params=None, out_dir=None, h_scale=1.0, keep_fields=False, 
                 res["warnings"].append("%s: %s" % (name, w))
             summary = {k: v for k, v in r.items() if k not in ("fields", "metrics")}
             summary["material"] = {k: cmat.get(k) for k in ("name", "E_GPa", "nu", "density_kgm3", "k_WmK")}
-            summary["conditions"] = {k: case[k] for k in ("fixed", "loads", "convection", "fixed_T", "sources", "flux") if k in case}
+            summary["conditions"] = {k: case[k] for k in ("fixed", "loads", "contact", "drop_height_mm", "velocity_mm_s", "plasticity",
+                                                          "convection", "fixed_T", "sources", "flux") if k in case}
             summary["mesh"] = {k: minfo[k] for k in ("backend", "h_mm", "n_tets", "min_quality", "p01_quality") if k in minfo}
             if budget is not None:
                 summary["mesh"]["target_tets"] = budget
@@ -143,6 +146,39 @@ def write_result(res, out_dir):
         json.dump(slim, f, indent=2, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
 
 
+def _nonlinear_line(tag, cm):
+    parts = []
+    if not cm.get("converged"):
+        parts.append("STOPPED at load factor %.3g (no equilibrium beyond: collapse or unstable contact)" % cm.get("load_factor_reached", 0.0))
+    parts.append("disp max %.3f mm | vM peak %.1f MPa, p99 %.1f MPa" % (cm["max_disp_mm"], cm["max_vm_MPa"], cm["vm_p99_MPa"]))
+    if "max_peeq" in cm:
+        parts.append("plastic strain max %.4f in %.1f%% of the volume" % (cm["max_peeq"], cm.get("plastic_volume_pct", 0.0)))
+    elif cm.get("sf_p99"):
+        parts.append("SF(p99) %.2f" % cm["sf_p99"])
+    if cm.get("contact_force_N") is not None:
+        parts.append("contact force %.1f N (overlap %.2g mm)" % (cm["contact_force_N"], cm.get("max_penetration_mm") or 0.0))
+    for rk, rv in (cm.get("reactions") or {}).items():
+        if not re.fullmatch(r"fixed\d+", rk):               # supports the user did not name are in the metrics only
+            parts.append("reaction %s %.1f N" % (rk, rv))
+    if "residual_disp_mm" in cm:
+        parts.append("residual displacement after unloading %.4f mm" % cm["residual_disp_mm"])
+    if "equilibrium_err_pct" in cm:
+        parts.append("equilibrium err %.3f%%" % cm["equilibrium_err_pct"])
+    return "%s  nonlinear: %s" % (tag, " | ".join(parts))
+
+
+def _impact_line(tag, cm):
+    parts = ["peak force %.0f N = %.0f g | contact %.3g ms | impulse %.3g N s | rebound (restitution) %.2f" % (
+        cm["peak_contact_force_N"], cm.get("peak_decel_g") or 0.0, cm["contact_duration_s"] * 1e3, cm["impulse_Ns"],
+        cm["restitution"] if cm.get("restitution") is not None else float("nan"))]
+    parts.append("vM peak %.1f MPa, p99 %.1f MPa" % (cm["max_vm_MPa"], cm["vm_p99_MPa"]))
+    if "max_peeq" in cm:
+        parts.append("plastic strain max %.4f" % cm["max_peeq"])
+    elif cm.get("sf_p99"):
+        parts.append("SF(p99) %.2f" % cm["sf_p99"])
+    return "%s  impact: %s" % (tag, " | ".join(parts))
+
+
 def summarize(res):
     if not res["ok"]:
         return "EVALUATION FAILED: %s" % res["error"]
@@ -169,6 +205,14 @@ def summarize(res):
                 lines.append("    probe %-22s %.2f" % (pk, pv))
         elif c["type"] == "modal":
             lines.append("%s  frequencies Hz: %s" % (tag, ", ".join("%.1f" % f for f in c["freq_Hz"])))
+        elif c["type"] == "nonlinear":
+            lines.append(_nonlinear_line(tag, cm))
+            for pk, pv in cm.get("probes", {}).items():
+                lines.append("    probe %-22s %.4g" % (pk, pv))
+        elif c["type"] == "impact":
+            lines.append(_impact_line(tag, cm))
+            for pk, pv in cm.get("probes", {}).items():
+                lines.append("    probe %-22s %.4g" % (pk, pv))
     lines += ["WARNING: " + w for w in res["warnings"]]
     lines.append("elapsed %.1fs" % res["seconds"])
     return "\n".join(lines)
