@@ -4,7 +4,7 @@ Read this before writing `cases(p)` in `design.py`. It documents exactly what th
 
 ## Contents
 1. Which analysis answers which question
-2. Case format (static, thermal, modal, nonlinear, impact)
+2. Case format (static, thermal, modal, buckling, nonlinear, impact) and the fatigue check
 3. Region selectors
 4. Metrics you can constrain
 5. Choosing loads and safety factors
@@ -22,9 +22,11 @@ Read this before writing `cases(p)` in `design.py`. It documents exactly what th
 | Will it break / bend too much when loaded? | `static` | Linear elastic. Compare peak stress with yield / safety factor. |
 | Will it overheat? Where is the hot spot? | `thermal` (steady) | You must supply power and a heat path (convection or a fixed-temperature surface). |
 | Will it rattle / resonate with the motor, fan, vehicle? | `modal` | Keep the first frequency at least 2x above the strongest excitation. |
+| Will a slender part buckle before it yields? | `buckling` | Linear eigenvalue buckling of a perfect part: the load factor and critical load. Apply a knock-down for real parts. |
 | Does it yield? How far does it bend when the deflection is large? What does a rigid stop or platen do to the load path? | `nonlinear` (needs CalculiX) | Large displacements, J2 plasticity for metals, frictionless contact with rigid planes. |
 | How hard does it hit when dropped on a rigid floor? | `impact` (needs CalculiX) | Force against time, peak deceleration, rebound, stress envelope. |
-| Part-to-part contact, friction, snap-fit, fatigue, buckling, creep, fracture, fluid flow | not available | Use a hand calculation or a physical test and say so in the report. A static equivalent (mass x deceleration) is a screening check only. |
+| Will it survive a load that repeats N times? | `forge.py fatigue` (a command, not a case) | Endurance strength, Goodman safety factor and finite life from the stress of one cycle. Metals only, a smooth part: a screening check. |
+| Part-to-part contact, friction, snap-fit, creep, fracture, fluid flow | not available | Use a hand calculation or a physical test and say so in the report. A static equivalent (mass x deceleration) is a screening check only. |
 
 ## 2. Case format
 
@@ -69,6 +71,16 @@ Needs a way for heat to leave (`convection` or `fixed_T`). The solver reports an
 ```
 Leave out `fixed` for a free-free body (rigid-body modes are skipped). Attached masses (PCB, battery, motor) are not modeled automatically: model them as solids with the right total mass in `build_sim`, or add the mass by adjusting the density of a block. Frequencies for the bare part are an upper bound.
 
+### Buckling
+```python
+"column": {"type": "buckling", "n_modes": 2,
+           "fixed": [ {"region": R_base} ],
+           "loads": [ {"region": R_top, "force": [-1000, 0, 0]} ]}     # a compressive load; any convenient size
+```
+Linear (eigenvalue) buckling: the supports and loads are those of a static case, and the solver finds the multiples of that load at which the part would buckle. `buckling_factor_1` is the lowest multiple and `critical_load_N` is the load it corresponds to (the applied load times the factor, so it does not depend on how big a load you applied). A factor below 1 means the part buckles under the load you gave, and the result warns. `n_modes` (default 3) factors are returned; a square section has two equal bending axes, so the first two come as a pair. The first mode is drawn as `<case>_mode1.png`. A case with nothing in compression stops with "no buckling mode found".
+
+Checked against Euler's cantilever formula pi^2 E I / (2 L)^2: a 100 x 10 x 10 mm aluminium column comes out 0.15% below it, a 100 x 10 x 5 mm one 0.4% above. Three limits to respect. This is the buckling of a perfect part under a perfectly centred load, and real members fail lower (crookedness, load offset, residual stress): use a knock-down of 0.3 to 0.7 for slender members and test the prototype. It is elastic buckling: if the critical load divided by the section area is above about half the yield strength the member is stocky and yields or crushes first, so judge it by the static stress. And a thin-walled part needs enough elements through the wall, as for any solid mesh (section 9), or its buckling load comes out too high.
+
 ### Nonlinear (needs CalculiX)
 ```python
 "crush": {"type": "nonlinear",
@@ -101,6 +113,16 @@ The part falls freely, touches a rigid frictionless floor and rebounds. It repor
 
 Checked against the wave solution of a bar hitting a wall: plateau force within 0.1% and contact time within 0.5% of the theory, rebound 7% low (numerical damping). The default duration is long enough for the stress wave to cross the part about three times; the element size sets the time step, so keep at least 15 to 20 increments inside the contact (raise `steps` otherwise). Real drops depend on orientation, floor and padding: a rigid floor is the worst case for force, and the result is a screening number until a real drop has been tested.
 
+### Fatigue check (a command, not a case)
+```
+python3 scripts/forge.py fatigue --smax 80 --smin -80 --material Al6061-T6 [--kt 2.5 --ka 0.9 --kb 0.85 --kc 0.85 --ke 0.897 --json]
+```
+Give the largest and smallest stress of one load cycle in MPa (tension positive): take them from a `probe` away from supports and load points, or from `vm_p99_MPa`. A von Mises stress from the solver is never negative, so you decide the sign: a load that goes from nothing to full gives `--smax` = the stress at full load and `--smin` 0; a fully reversed load gives `+stress` and `-stress`. The command prints the endurance strength, the safety factor on the modified Goodman line, the life from the S-N line when the cycle is above the endurance strength, and the safety factor against yield on the peak. Exit status 0 passes the Goodman line, 1 does not, 2 gives no verdict.
+
+Method (Shigley, ch. 6): Se = ka kb kc ke Se' / kf. Se' is 0.5 of the tensile strength for steel (at most 700 MPa, at 1e6 cycles) and 0.4 of it at 5e8 cycles for every other metal, which have no true endurance limit. `ka` defaults to a machined surface (override it for ground, as-rolled or as-forged), `kb` size, `kc` load type (0.85 for axial), `ke` reliability (0.897 for 90%) all default to 1, and `kf = 1 + q (kt - 1)` is the notch factor with notch sensitivity q = 0.8. Mean stress is taken at the Goodman line and a compressive mean is not credited. Finite life is read from the straight line (log-log) between 0.9 of the tensile strength at 1e3 cycles and Se, using the equivalent fully reversed amplitude Sa / (1 - Sm / Sut).
+
+What it does not do: plastics are refused (the life of a printed or moulded part depends on the process, layer direction, frequency and environment, so the answer is to fatigue-test the part), welds, corrosion, temperature, residual stress and variable-amplitude loading (Miner's rule) are not included, and a peak above yield gets a warning because the S-N line no longer applies. It is a screening check of a smooth, well made metal part: when the safety factor is under about 2, or the part is safety critical, test it. Tested against hand calculations of the textbook formulas.
+
 ## 3. Region selectors
 
 A region picks boundary faces whose vertices ALL lie inside it, so a region that is slightly too small picks nothing (and raises an error rather than being ignored).
@@ -122,6 +144,7 @@ CAD (always): `cad.mass_g`, `cad.volume_mm3`, `cad.area_mm2`, `cad.bbox_x`, `cad
 Static: `max_disp_mm`, `max_vm_MPa` (raw peak), `vm_p99_MPa`, `sf_peak`, `sf_p99` (yield / stress), `strain_energy_mJ`, `equilibrium_err_pct`, `probe.<name>`.
 Thermal: `T_max_C`, `T_min_C`, `T_mean_C`, `heat_in_W`, `heat_out_convection_W`, `heat_out_fixedT_W`, `energy_balance_err_pct`, `probe.<name>`.
 Modal: `f1_Hz`, `f2_Hz`, ...
+Buckling: `buckling_factor_1`, `buckling_factor_2`, ..., `critical_load_N`, `applied_load_N`.
 
 In `opt.json` constrain a probe or a safety factor rather than the raw peak stress: the raw peak is dominated by singularities (section 7) and will make the optimiser fatten parts for no reason.
 
@@ -173,7 +196,7 @@ Beam (length L, load P, modulus E, second moment I = b h^3 / 12, section modulus
 - Simply supported, centre load: deflection P L^3 / (48 E I), max stress P L / (4 Z).
 - Uniform load w per length: cantilever w L^4 / (8 E I); simply supported 5 w L^4 / (384 E I).
 - Cantilever first bending frequency: f1 = (1.875^2 / (2 pi)) sqrt(E I / (rho A L^4)).
-- Euler buckling of a column: P_cr = pi^2 E I / (K L)^2 (K = 2 cantilever, 1 pinned-pinned, 0.7 pinned-fixed, 0.5 fixed-fixed). Not covered by the solver: check it by hand for slender members.
+- Euler buckling of a column: P_cr = pi^2 E I / (K L)^2 (K = 2 cantilever, 1 pinned-pinned, 0.7 pinned-fixed, 0.5 fixed-fixed). The `buckling` case solves it for any shape; compare its critical load with this for a prismatic member.
 - Axial stress F / A. Torsion of a round shaft: tau = T r / J, J = pi d^4 / 32. Pressure vessel hoop stress p r / t.
 - Bolt: tensile stress area M3 5.03 mm2, M4 8.78, M5 14.2, M6 20.1. Shear in the thread of plastic is usually the limit: thread-in-plastic pull-out is typically only a few hundred N for M3.
 

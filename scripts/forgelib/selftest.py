@@ -83,6 +83,21 @@ def run():
     _row(rows, "modal: 1st bending frequency", abs(f1 - f_an) / f_an < 0.03,
          "FEM %.1f Hz vs Euler-Bernoulli %.1f Hz (%+.2f%%)" % (f1, f_an, (f1 - f_an) / f_an * 100))
 
+    # ---- column: linear buckling against Euler, and the fatigue check against a hand calculation ---------
+    colm = cq.Workplane("XY").box(100.0, 10.0, 10.0, centered=(False, False, False)).val()
+    cn, ct, ci = meshing.mesh_shape(colm, 4.0)
+    cmodel = fem.Model(cn, ct, ci["geom_tol"], ci)
+    bres = fem.run_case(cmodel, {"type": "buckling", "n_modes": 1, "fixed": [{"region": {"plane": {"axis": "x", "at": 0.0}}}],
+                                 "loads": [{"region": {"plane": {"axis": "x", "at": 100.0}}, "force": [-1000.0, 0, 0]}]}, mat)
+    p_euler = math.pi ** 2 * E * (10.0 ** 4 / 12.0) / (2.0 * 100.0) ** 2
+    p_fe = bres["metrics"]["critical_load_N"]
+    _row(rows, "buckling: cantilever column load", abs(p_fe - p_euler) / p_euler < 0.03,
+         "FEM %.0f N vs Euler %.0f N (%+.2f%%)" % (p_fe, p_euler, (p_fe - p_euler) / p_euler * 100))
+    from . import fatigue
+    fr = fatigue.check(100, -100, "Steel-S235", ka=1, kb=1)
+    _row(rows, "fatigue: Goodman safety factor", abs(fr["sf_goodman"] - 1.8) < 1e-9 and fr["life_cycles"] is None,
+         "check %.3f vs hand calculation Se/Sa = 180/100 = 1.800, unlimited life" % fr["sf_goodman"])
+
     # ---- heat-sink style fin: steady thermal ----------------------------------------
     a, Lf, kf, hc, T0, Ta = 5.0, 50.0, 167.0, 25.0, 100.0, 20.0
     fin = cq.Workplane("XY").box(Lf, a, a, centered=(False, True, True)).val()

@@ -5,7 +5,7 @@ design.py contract (see assets/design_template.py):
     MATERIAL  = "Al6061-T6"  used for mass; each case may name its own material
     build(p)     -> cadquery Workplane / Assembly / Shape: ONE connected solid (the real part)
     build_sim(p) -> optional simplified or symmetric solid that is meshed instead of build(p)
-    cases(p)     -> {"name": {"type": "static" | "thermal" | "modal" | "nonlinear" | "impact", ...}}   (optional)
+    cases(p)     -> {"name": {"type": "static" | "thermal" | "modal" | "buckling" | "nonlinear" | "impact", ...}}   (optional)
 
 Metric names are flat strings: cad.mass_g, cad.bbox_x, <case>.max_disp_mm, <case>.probe.<name>, ...
 Keys of the returned dict that start with "_" hold live objects for rendering and are never serialised.
@@ -205,6 +205,9 @@ def summarize(res):
                 lines.append("    probe %-22s %.2f" % (pk, pv))
         elif c["type"] == "modal":
             lines.append("%s  frequencies Hz: %s" % (tag, ", ".join("%.1f" % f for f in c["freq_Hz"])))
+        elif c["type"] == "buckling":
+            lines.append("%s  buckling factors: %s | critical load %.1f N (linear, perfect part)" % (
+                tag, ", ".join("%.2f" % f for f in c["factors"]), cm["critical_load_N"]))
         elif c["type"] == "nonlinear":
             lines.append(_nonlinear_line(tag, cm))
             for pk, pv in cm.get("probes", {}).items():

@@ -93,9 +93,11 @@ def main(argv=None):
 
     sub.add_parser("learn", help="study new open designs, keep lessons from your own projects (see references/learning.md)")
 
+    sub.add_parser("fatigue", help="fatigue check of a repeating stress: endurance strength, Goodman safety factor, finite life")
+
     argv = sys.argv[1:] if argv is None else argv
     # These tools own their parsers, including help and options before positional arguments.
-    delegated = {"calc": "calc", "learn": "learn", "pcb": "pcbcli", "spice": "spice"}
+    delegated = {"calc": "calc", "fatigue": "fatigue", "learn": "learn", "pcb": "pcbcli", "spice": "spice"}
     if argv and argv[0] in delegated:
         tool = import_module("." + delegated[argv[0]], __package__)
         return tool.main(argv[1:])

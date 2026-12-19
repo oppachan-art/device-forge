@@ -45,7 +45,7 @@ Keep an **iteration log** (a table: change, why, mass, deflection, stress, verdi
 ### 2d. Verify the winner
 - Re-run with `--h-scale 0.7`. Deflection should move under 5% and probe stress under 10%; if not, the mesh is too coarse for this part.
 - Run every load case and a worst-case combination.
-- Check the material limits that FEM does not: service temperature (`tmax_C`), creep for plastics under sustained load, anisotropy of printed parts (knock-downs in `references/mechanical-design.md`), fastener and thread strength, buckling for slender compression members (hand calculation).
+- Check the material limits that FEM does not: service temperature (`tmax_C`), creep for plastics under sustained load, anisotropy of printed parts (knock-downs in `references/mechanical-design.md`), fastener and thread strength. Add a `buckling` case for slender compression members (and compare it with Euler by hand), and run `forge.py fatigue` for any metal part that sees a repeating load.
 - Check manufacturability with the rules for the chosen process (wall thickness, overhang, tolerances, tool access). For 3D printing run
   `python3 <skill>/scripts/setup_runtime.py printcheck mech/runs/final/part.stl`: bed fit, overhang per orientation, thin walls, flat roofs, small holes, and the best print orientation (`references/mechanical-design.md` section 9). Put the orientation it picks in the report.
 

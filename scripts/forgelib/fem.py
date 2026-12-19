@@ -1,4 +1,4 @@
-"""Linear FEM on tetrahedral P2 elements (scikit-fem): static, steady thermal, modal.
+"""Linear FEM on tetrahedral P2 elements (scikit-fem): static, steady thermal, modal, buckling.
 
 Units: mm, N, MPa, tonne, s (so force/mass/time are consistent), W and K for heat.
 P2 (quadratic) tets are required: P1 tets lock in bending and under-predict deflection by 10-40%.
@@ -218,7 +218,9 @@ def _solve(A, b, x0, D):
 # --------------------------------------------------------------------------------------
 # static
 # --------------------------------------------------------------------------------------
-def solve_static(model, case, mat, keep_fields=False):
+def solve_static(model, case, mat, keep_fields=False, _internals=None):
+    """Linear static case. `_internals` (a dict) receives the basis, stiffness matrix, solution and fixed dofs
+    for solvers built on this one (buckling)."""
     from skfem import (ElementTetP2, ElementVector, FacetBasis, Functional, LinearForm, asm)
     from skfem.models.elasticity import lame_parameters, linear_elasticity
     t0 = time.time()
@@ -375,6 +377,83 @@ def solve_static(model, case, mat, keep_fields=False):
            "warnings": warnings, "ndof": int(basis.N), "solve_s": solve_s, "total_s": time.time() - t0}
     if keep_fields:
         res["fields"] = {"U": U, "vm_el_max": vm_el_max, "vm_el_mean": vm_el_mean, "umag": umag}
+    if _internals is not None:
+        _internals.update(basis=basis, K=K, x=x, D=D, lame=(lam, mu))
+    return res
+
+
+# --------------------------------------------------------------------------------------
+# linear buckling
+# --------------------------------------------------------------------------------------
+def solve_buckling(model, case, mat, keep_fields=False):
+    """Load factors at which the applied load would buckle the (perfect) part: (K + lambda Kg) phi = 0.
+
+    K is the stiffness, Kg the geometric (initial stress) stiffness of the stress that the applied load causes,
+    sigma_ij du_k/dx_i dv_k/dx_j integrated over the part. Compression makes Kg negative, which is what lets a
+    positive load factor exist. The case has the same loads and supports as a static case, plus n_modes.
+    """
+    from scipy.sparse.linalg import LinearOperator, eigsh, splu
+    from skfem import BilinearForm, asm
+    t0 = time.time()
+    core = {}
+    st = solve_static(model, case, mat, _internals=core)
+    basis, K, x, D = core["basis"], core["K"], core["x"], core["D"]
+    lam, mu = core["lame"]
+
+    @BilinearForm
+    def stress_stiffness(u, v, w):
+        sig = [[w["sxx"], w["sxy"], w["sxz"]], [w["sxy"], w["syy"], w["syz"]], [w["sxz"], w["syz"], w["szz"]]]
+        total = 0.0
+        for i in range(3):
+            for j in range(3):
+                for k in range(3):
+                    total = total + sig[i][j] * u.grad[k][i] * v.grad[k][j]
+        return total
+
+    Kg = None
+    for _, chunk in _volume_bases(basis):
+        G = chunk.interpolate(x).grad
+        eps = 0.5 * (G + G.transpose(1, 0, 2, 3))
+        tr = eps[0, 0] + eps[1, 1] + eps[2, 2]
+        sig = 2 * mu * eps
+        for i in range(3):
+            sig[i, i] += lam * tr
+        part = asm(stress_stiffness, chunk, sxx=sig[0, 0], syy=sig[1, 1], szz=sig[2, 2],
+                   sxy=sig[0, 1], syz=sig[1, 2], sxz=sig[0, 2])
+        Kg = part if Kg is None else Kg + part
+        del chunk
+    I = np.setdiff1d(np.arange(basis.N), D)
+    Kc, Kgc = K[I][:, I].tocsc(), Kg[I][:, I].tocsc()
+    nm = int(case.get("n_modes", 3))
+    lu = splu(Kc)
+    Minv = LinearOperator(Kc.shape, matvec=lu.solve, dtype=float)
+    t1 = time.time()
+    # Kg phi = mu K phi with mu = -1/lambda: compression gives negative mu, and the smallest load factor is the
+    # most negative mu. 'LM' converges quickly because those are the largest values; a few extra are requested
+    # because tensile regions give positive values that are discarded below.
+    mus, vecs = eigsh(Kgc, k=min(nm + 6, Kgc.shape[0] - 2), M=Kc, Minv=Minv, which="LM", tol=1e-6)
+    solve_s = time.time() - t1
+    order = np.argsort(mus)
+    mus, vecs = mus[order], vecs[:, order]
+    lams = [float(-1.0 / v) for v in mus if v < -1e-12][:nm]
+    if not lams:
+        raise ValueError("no buckling mode found: the applied load puts nothing in compression. "
+                         "Apply a compressive load (or a case with compressive stress) and fix the support.")
+    appl = float(np.linalg.norm(st["applied_N"]))
+    metrics = {"buckling_factor_%d" % (i + 1): v for i, v in enumerate(lams)}
+    metrics["applied_load_N"] = appl
+    metrics["critical_load_N"] = lams[0] * appl
+    warnings = list(st["warnings"])
+    if lams[0] < 1.0:
+        warnings.append("buckling factor %.2f < 1: the part buckles under the applied load" % lams[0])
+    warnings.append("linear buckling of a perfect part: real parts fail lower (imperfections, load offset). "
+                    "Use a knock-down of 0.3 to 0.7 for slender members and test the prototype.")
+    res = {"type": "buckling", "metrics": metrics, "factors": lams, "warnings": warnings,
+           "ndof": int(basis.N), "solve_s": solve_s, "total_s": time.time() - t0}
+    if keep_fields:
+        full = np.zeros(basis.N)
+        full[I] = vecs[:, 0]
+        res["fields"] = {"mode1_U": full[basis.nodal_dofs]}
     return res
 
 
@@ -548,7 +627,8 @@ def run_case(model, case, mat, keep_fields=False):
     if kind in ("nonlinear", "impact"):
         from . import ccx                      # CalculiX is an optional external program, imported only when asked for
         return (ccx.solve_nonlinear if kind == "nonlinear" else ccx.solve_impact)(model, case, mat, keep_fields=keep_fields)
-    fn = {"static": solve_static, "thermal": solve_thermal, "modal": solve_modal}.get(kind)
+    fn = {"static": solve_static, "thermal": solve_thermal, "modal": solve_modal,
+          "buckling": solve_buckling}.get(kind)
     if fn is None:
-        raise ValueError("unknown case type %r (use static / thermal / modal / nonlinear / impact)" % kind)
+        raise ValueError("unknown case type %r (use static / thermal / modal / buckling / nonlinear / impact)" % kind)
     return fn(model, case, mat, keep_fields=keep_fields)
