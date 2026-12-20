@@ -314,6 +314,36 @@ def limits_section(found):
             f"each one says what to do about it.</p>{body}</section>")
 
 
+def validation_section(run):
+    """Predictions against measurements on a built part, from validation.json (`forge.py validate` writes it).
+    Without that file the section says so, because then nothing in the report has been measured."""
+    path = Path(run) / "validation.json"
+    head = '<section id="measured" class="chapter"><h2>Measured against predicted</h2>'
+    if not path.is_file():
+        return (head + "<p><strong>No measurements.</strong> Every number in this report is simulated, calculated, taken "
+                "from a datasheet or assumed; none has been measured on a built part. Build the prototype, measure the "
+                "quantities in the test plan, run <code>forge.py validate</code> with them and rebuild this report.</p></section>")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        summary, rows = data["summary"], data["rows"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"Cannot read {path}: {error}") from error
+    body = []
+    for row in rows:
+        if row["agrees"]:
+            verdict = "agrees"
+        else:
+            verdict = "disagrees, model optimistic" if row.get("optimistic") else "disagrees"
+        error = "n/a" if row.get("error_pct") is None else f'{row["error_pct"]:+.1f}%'
+        spread = f' ± {fmt(row["uncertainty"])}' if row.get("uncertainty") else ""
+        body.append(f'<tr class="{"ok" if row["agrees"] else "bad"}"><th>{escape(row["metric"])}</th>'
+                    f'<td>{fmt(row["predicted"])}</td><td>{fmt(row["measured"])}{spread}</td><td>{error}</td>'
+                    f'<td>{verdict}</td><td>{escape(row.get("note") or "")}</td></tr>')
+    return (head + f'<p>{summary["n_agree"]} of {summary["n"]} measurements agree. {escape(summary["verdict"])}</p>'
+            "<table><thead><tr><th>Quantity</th><th>Predicted</th><th>Measured</th><th>Error</th><th>Result</th>"
+            f'<th>Note</th></tr></thead><tbody>{"".join(body)}</tbody></table></section>')
+
+
 def compose(args, *, print_source=None):
     run = Path(args.run)
     result = json.loads((run / "result.json").read_text(encoding="utf-8"))
@@ -362,6 +392,7 @@ def compose(args, *, print_source=None):
     found = limits.scan(result=result,
                         netlist=json.loads(Path(args.netlist).read_text(encoding="utf-8")) if args.netlist else None,
                         text="\n".join(Path(path).read_text(encoding="utf-8") for path in args.notes))
+    sections.append(validation_section(run))
     sections.append(limits_section(found))
     sections.append(f'<section id="research" class="chapter"><h2>Design record</h2>{notes}</section>')
     for path in args.image:
@@ -374,6 +405,7 @@ def compose(args, *, print_source=None):
         toc.append(("circuit", "Schematic"))
     if any(physics):
         toc.append(("physics", "Simulation"))
+    toc.append(("measured", "Measured"))
     toc.append(("limits", "Limits"))
     toc.append(("research", "Design record"))
     nav = "".join(f'<a href="#{key}">{name}</a>' for key, name in toc)

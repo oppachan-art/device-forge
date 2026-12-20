@@ -33,6 +33,16 @@ python3 <skill>/scripts/forge.py learn norms --json > norms.json                
 - Use `learn study --jobs 1` to measure in one process. Larger values limit the number of parallel mesh workers.
 - The JSON report includes built-in sources, per-study measurements and coverage counts for measured and skipped parts, measured and failed boards, and board layers. The study's `checkout_head` records the Git revision found from the input directory or `null` when unavailable. Measurements read the working files, which can contain local edits.
 
+## 3. Checking the predictions against a built part
+
+Until a prototype has been measured, every number in a design is simulated, calculated, from a datasheet or assumed. Measure the quantities in the test plan, put them in a file and compare:
+
+```bash
+python3 <skill>/scripts/forge.py validate --result mech/runs/final/result.json --measured measured.json
+```
+
+`measured.json` is `{"measurements": [{"metric": "static.max_disp_mm", "value": 1.8, "uncertainty": 0.05, "note": "dial gauge at the tip"}]}`; a csv with the columns `metric,value,uncertainty,note` works too. The metric names are the ones in `result.json` (`static.max_disp_mm`, `modal.f1_Hz`, `cad.mass_g`, ...). A measurement agrees when it is within the tolerance (15% of the measured value by default, `--tolerance`, or a `tolerance` on the row) plus its own uncertainty. Each row also says whether the model was optimistic, which means the real part is worse than predicted (more deflection, stress or heat, less safety factor or life). Frequencies and unnamed probes have no unsafe side, so give `"worse": "higher"` or `"lower"` for those. The result is written to `validation.json` next to `result.json`, and the next `report` shows it in “Measured against predicted”. Exit status is 0 when everything agrees, 1 when something disagrees, 2 when an input cannot be used. When something disagrees, save the lesson with the line the command prints; do not tune the model until it matches one measurement and call it validated.
+
 ## Where the notes live
 
 In `$DEVICE_FORGE_MEMORY`, else `~/.device-forge`. Nothing is written into the skill folder. Some hosts delete that folder between chats; keep a copy with

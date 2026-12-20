@@ -31,6 +31,20 @@ def _limits(rows):
          "found %s; missed %s; clean design findings: %d" % (sorted(got & want), sorted(want - got) or "none", len(clean)))
 
 
+def _validate(rows):
+    from . import validate
+    # Worked by hand: (13.5 - 13.6) / 13.6 = -0.74 %, inside 15 %; (1.0 - 2.0) / 2.0 = -50 %, and a model that predicts
+    # less displacement than was measured is on the unsafe side.
+    out = validate.compare({"cad.mass_g": 13.5, "static.max_disp_mm": 1.0},
+                           [{"metric": "cad.mass_g", "value": 13.6, "uncertainty": 0.1},
+                            {"metric": "static.max_disp_mm", "value": 2.0}])
+    mass, disp = out["rows"]
+    ok = (mass["agrees"] and abs(mass["error_pct"] + 0.74) < 0.01 and not disp["agrees"]
+          and abs(disp["error_pct"] + 50.0) < 1e-9 and out["summary"]["optimistic"] == ["static.max_disp_mm"])
+    _row(rows, "validate: optimistic model is caught", ok,
+         "mass %+.2f%% agrees, displacement %+.0f%% flagged optimistic" % (mass["error_pct"], disp["error_pct"]))
+
+
 def run():
     import cadquery as cq
     from . import fem, materials, meshing
@@ -138,6 +152,7 @@ def run():
 
     _nonlinear(rows)
     _limits(rows)
+    _validate(rows)
     _electronics(rows)
     _pcb(rows)
     _pcb_library(rows)

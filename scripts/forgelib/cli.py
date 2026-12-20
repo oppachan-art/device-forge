@@ -95,11 +95,13 @@ def main(argv=None):
 
     sub.add_parser("fatigue", help="fatigue check of a repeating stress: endurance strength, Goodman safety factor, finite life")
 
+    sub.add_parser("validate", help="compare measurements of a built prototype with the predictions in result.json (--result, --measured)")
+
     sub.add_parser("limits", help="which limits of the toolchain a design touches: --result result.json --netlist netlist.json --text brief")
 
     argv = sys.argv[1:] if argv is None else argv
     # These tools own their parsers, including help and options before positional arguments.
-    delegated = {"calc": "calc", "fatigue": "fatigue", "learn": "learn", "limits": "limits", "pcb": "pcbcli", "spice": "spice"}
+    delegated = {"calc": "calc", "fatigue": "fatigue", "learn": "learn", "limits": "limits", "pcb": "pcbcli", "spice": "spice", "validate": "validate"}
     if argv and argv[0] in delegated:
         tool = import_module("." + delegated[argv[0]], __package__)
         return tool.main(argv[1:])
