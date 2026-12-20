@@ -301,6 +301,19 @@ def simulation(run, result):
     return "".join(sections)
 
 
+def limits_section(found):
+    """What this design touches that the toolchain does not verify, as findings from limits.scan."""
+    if found:
+        rows = "".join(f'<tr><th>{escape(f["code"])}<br><small>{escape(f["severity"].lower())}</small></th>'
+                       f'<td><strong>{escape(f["limit"])}</strong><br>{escape(f["message"])}</td></tr>' for f in found)
+        body = f"<table><tbody>{rows}</tbody></table>"
+    else:
+        body = "<p>No limits found for the inputs given.</p>"
+    return ('<section id="limits" class="chapter"><h2>Limits of this design</h2>'
+            "<p>Areas this design touches that the toolchain does not verify. A limit means “not verified”, not “wrong”: "
+            f"each one says what to do about it.</p>{body}</section>")
+
+
 def compose(args, *, print_source=None):
     run = Path(args.run)
     result = json.loads((run / "result.json").read_text(encoding="utf-8"))
@@ -345,6 +358,11 @@ def compose(args, *, print_source=None):
     notes = narrative(args.notes)
     if not notes.strip():
         raise ValueError("Provide the design rationale, assumptions, cross-checks and research in --notes")
+    from . import limits
+    found = limits.scan(result=result,
+                        netlist=json.loads(Path(args.netlist).read_text(encoding="utf-8")) if args.netlist else None,
+                        text="\n".join(Path(path).read_text(encoding="utf-8") for path in args.notes))
+    sections.append(limits_section(found))
     sections.append(f'<section id="research" class="chapter"><h2>Design record</h2>{notes}</section>')
     for path in args.image:
         sections.append(image(Path(path), Path(path).stem))
@@ -356,6 +374,7 @@ def compose(args, *, print_source=None):
         toc.append(("circuit", "Schematic"))
     if any(physics):
         toc.append(("physics", "Simulation"))
+    toc.append(("limits", "Limits"))
     toc.append(("research", "Design record"))
     nav = "".join(f'<a href="#{key}">{name}</a>' for key, name in toc)
     title = escape(args.title)

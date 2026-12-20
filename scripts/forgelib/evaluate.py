@@ -216,6 +216,12 @@ def summarize(res):
             lines.append(_impact_line(tag, cm))
             for pk, pv in cm.get("probes", {}).items():
                 lines.append("    probe %-22s %.4g" % (pk, pv))
+    from . import limits
+    touched = [f for f in limits.scan(result=res) if f["severity"] == "LIMIT"]
+    if touched:
+        lines.append("LIMITS this design touches (not verified by the toolchain): %s. What to do about each: "
+                     "python3 scripts/forge.py limits --result <out>/result.json"
+                     % ", ".join("%s %s" % (f["code"], f["limit"]) for f in touched))
     lines += ["WARNING: " + w for w in res["warnings"]]
     lines.append("elapsed %.1fs" % res["seconds"])
     return "\n".join(lines)

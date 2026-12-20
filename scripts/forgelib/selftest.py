@@ -16,6 +16,21 @@ def _row(rows, name, ok, detail):
     sys.stdout.flush()
 
 
+def _limits(rows):
+    from . import limits
+    thin = {"metrics": {"cad.volume_mm3": 1000.0, "cad.area_mm2": 1000.0, "cad.bbox_x": 100, "cad.bbox_y": 50,
+                        "cad.bbox_z": 10}, "cases": {"load": {"type": "static", "material": {"name": "PETG"},
+                                                              "conditions": {"loads": [{"accel_g": [0, 0, -50]}]}}}}
+    mains = {"rails": {"HV": {"vmax": 325.0}}, "nets": {"AC_L": [], "AC_N": [], "USB_DP": []},
+             "parts": {"U1": {"value": "ESP32-C3", "footprint": "QFN-32"}}}
+    want = {"L10", "L12", "L13", "L14", "L20", "L21", "L01", "L02", "L03", "L04", "L06"}
+    got = {f["code"] for f in limits.scan(result=thin, netlist=mains, text="A medical pump opened 10,000 times.")}
+    clean = limits.scan(result={"metrics": {"cad.volume_mm3": 50000.0, "cad.area_mm2": 5000.0, "cad.bbox_x": 40,
+                                            "cad.bbox_y": 40, "cad.bbox_z": 40}, "cases": {}})
+    _row(rows, "limits: seeded design is flagged, clean one is not", want <= got and not clean,
+         "found %s; missed %s; clean design findings: %d" % (sorted(got & want), sorted(want - got) or "none", len(clean)))
+
+
 def run():
     import cadquery as cq
     from . import fem, materials, meshing
@@ -122,6 +137,7 @@ def run():
          "imbalance %.4f%%" % tm["energy_balance_err_pct"])
 
     _nonlinear(rows)
+    _limits(rows)
     _electronics(rows)
     _pcb(rows)
     _pcb_library(rows)

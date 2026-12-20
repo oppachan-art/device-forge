@@ -93,6 +93,8 @@ Start with the [design brief template](assets/spec_template.md) and the [paramet
 | If you want to… | Use | Example or guide |
 | --- | --- | --- |
 | Simulate a part, compare dimensions or check 3D-print fit | `eval`, `optimize`, `printcheck` | [Cantilever sizing example](examples/cantilever_sizing/) |
+| Check that a metal part survives a load that repeats | `fatigue` | [Simulation guide](references/simulation-playbook.md) |
+| See which of the limits below your design touches | `limits` (also in every report) | [What it cannot do](#what-it-cannot-do) |
 | Check wiring, calculate power or create a parts list | `erc`, `calc`, `spice`, `power`, `bom` | [Electronics guide](references/electronics.md) |
 | Lay out a printed circuit board (PCB) and export fabrication files | `pcb`, `kicad-net` | [Sensor-node board](examples/sensor_node/) and [PCB guide](references/pcb.md) |
 | Study other designs or save lessons from a prototype | `learn` | [Learning guide](references/learning.md) |
@@ -108,6 +110,8 @@ For a quick check with Python alone, run `python3 scripts/forge.py calc rc r=1k 
 - **Saved data.** Project outputs go to the folder you pass to `--out`. Saved lessons and design studies go in `~/.device-forge`. Set `DEVICE_FORGE_MEMORY` to choose a different location.
 
 ## What it cannot do
+
+Run `python3 scripts/forge.py limits --result run/result.json --netlist elec/netlist.json --text brief.md` to see which of the points below your own design touches. Every report carries the same list in its “Limits of this design” section.
 
 - **Mechanical simulation** covers linear static loading, steady heat transfer, vibration modes and linear buckling, and, with CalculiX installed, large deflection, plastic deformation, frictionless contact with rigid planes and drops onto a rigid floor. A separate fatigue check gives the endurance strength, Goodman safety factor and life of a metal part from the stress of one load cycle. Part-to-part contact, friction, rate-dependent materials, fracture, creep, fatigue of plastics and welds, fluid flow and electromagnetics need another analysis or a physical test. Buckling is that of a perfect part, so apply a knock-down; limit loads on tetrahedral meshes run 10 to 15% above beam theory, and the peak force of an impact is an average over a few time steps: check these against a hand calculation. Thin walls can be under-resolved by the tetrahedral mesh. Check mesh warnings and compare results at a finer resolution. [Simulation guide](references/simulation-playbook.md).
 - **Board layout** supports two copper layers and top-side components. High-speed signals, radio-frequency circuits, controlled impedance and mains creepage need separate checks. Footprints come from standard dimensions or a 2020 KiCad snapshot. Verify them against the part datasheets, open the board in KiCad and run the fabricator’s checks. Device Forge reads the exported board and Gerbers back with software libraries. [Board review guide](references/pcb.md).
