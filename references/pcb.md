@@ -193,12 +193,27 @@ It does not use the router's grid: it re-measures the finished copper with exact
 
 ### How far to trust it
 
-`export` re-reads every file it wrote with an independent parser (gerbonara for Gerber and drill files, kiutils for the KiCad file) and compares: copper area per layer, one mask opening per pad, outline size and closed ring, hole lists, silkscreen clear of pads and inside the board, pad positions and nets in the KiCad file, track and via counts, and the zip against the files. Every line must say PASS. That proves the files say what the model says. It does not prove the model is right: the footprints are generated or come from a 2020 KiCad snapshot, no board has been built from these tools, and neither a fab's CAM nor KiCad has opened these files. So:
+`export` re-reads every file it wrote with an independent parser (gerbonara for Gerber and drill files, kiutils for the KiCad file) and compares: copper area per layer, one mask opening per pad, outline size and closed ring, hole lists, silkscreen clear of pads and inside the board, pad positions and nets in the KiCad file, track and via counts, and the zip against the files. Every line must say PASS. That proves the files say what the model says. It does not prove the model is right: the footprints are generated or come from a 2020 KiCad snapshot, no board has been built from these tools, and no fab's CAM has opened these files. KiCad has: `forge.py kicad-check` (below) has KiCad 9.0.8 load the board, refill the pour and run its own DRC. So:
 
 1. Fill in `footprints.csv` by checking each package against its datasheet (pad size, pitch, pin 1, pin order).
 2. Open the Gerbers in a viewer (KiCad's Gerber viewer or the fab's online preview) and compare with the PNGs.
-3. In KiCad: open the `.kicad_pcb` (written in the KiCad 6 file format; newer versions are meant to read older files, but that has not been tried here), run *Tools > Update Footprints from Library* to swap the generated pads for the library's, press **B** to refill the ground zone, then run KiCad's own DRC. Keep the routing only if that DRC is clean.
+3. In KiCad: open the `.kicad_pcb` (written in the KiCad 6 file format; KiCad 9.0.8 reads it, which `kicad-check` has tried), run *Tools > Update Footprints from Library* to swap the generated pads for the library's, press **B** to refill the ground zone, then run KiCad's own DRC. Keep the routing only if that DRC is clean.
 4. Ask the fab for its DFM check on the zip before paying.
 5. First board: current-limited supply, check every rail before fitting the MCU.
+
+### Checking with KiCad itself
+
+```bash
+sudo bash <skill>/scripts/tools/install_kicad.sh      # once: a private KiCad 9 in /opt/kicad-chroot (Ubuntu or Debian, about 1.5 GB); or install KiCad 8+ so that kicad-cli is on PATH
+python3 <skill>/scripts/forge.py kicad-check pcb/      # the folder `pcb auto` wrote, or one .kicad_pcb file
+```
+
+The built-in DRC, the exporter and the router are one toolchain, so a clean result from them is a program agreeing with itself. `kicad-check` copies the board into KiCad's own tools and reports what KiCad found:
+
+- **Copper pour.** KiCad 9's `kicad-cli pcb drc` does not refill zones, and the exported board stores the pour unfilled, so every ground pad would look unconnected. The command first refills the pour with KiCad's own filler (`pcbnew`), so a clean result also shows that KiCad's fill connects every ground pad and via.
+- **Design rules.** Errors and missing connections fail the check (exit 1); warnings are listed with a note (silkscreen placement is cosmetic). Exit 2 means the check could not run: KiCad missing, board unreadable.
+- **Footprints.** KiCad's DRC only says that a footprint “does not match the copy in the library”. The command compares each footprint's pads with that library copy (position, size, drill, layers; 0.1 mm tolerance) and says what differs. Rectangles against rounded rectangles, and an oval with equal sides against a circle, count as the same copper. On the sensor-node board every pad position and drill agrees; the SOIC pads are 0.025 mm longer than KiCad's.
+
+This is KiCad checking the layout against KiCad's rules and KiCad's library. It is not a check against the part datasheets: tick the footprint list off by hand. Facts about the command line, the report and the exit codes, with sources, are in `references/kicad-cli.md`.
 
 Where this tool stops and a person in KiCad should take over: a board that will not route in the size available, USB high-speed, Ethernet, RF, switching converters with tight layout rules, mains voltage, or more than about 2 A on a track.

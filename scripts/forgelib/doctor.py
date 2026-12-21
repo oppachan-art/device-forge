@@ -149,6 +149,14 @@ def run(install=False, as_json=False):
     ccx = find_ccx()
     report["calculix"] = ccx
     cap["nonlinear_impact"] = bool(ccx) and cap["fem"]
+    from . import kicadcheck
+    try:
+        kicad = kicadcheck.find_kicad()
+        kicad_where = str(kicad.root or kicad.exe)
+    except kicadcheck.KiCadMissing:
+        kicad_where = None
+    report["kicad"] = kicad_where
+    cap["kicad_check"] = kicad_where is not None
     report["capabilities"] = cap
     if as_json:
         print(json.dumps(report, indent=2))
@@ -159,5 +167,6 @@ def run(install=False, as_json=False):
             print("  %-10s %-4s %s" % (mod, "ok" if r["ok"] else "MISSING", "" if r["ok"] else "(%s) -> needed for %s" % (r["why"], r["needed_for"])))
         print("  %-10s %-4s %s" % ("ngspice", "ok" if ng else "MISSING", ng or report.get("ngspice_install_error", "run with --install, or use analytic calcs in forge calc")))
         print("  %-10s %-4s %s" % ("calculix", "ok" if ccx else "MISSING", ccx or "optional, for nonlinear and impact cases: apt-get install calculix-ccx"))
+        print("  %-10s %-4s %s" % ("kicad", "ok" if kicad_where else "MISSING", kicad_where or "optional, lets kicad-check have KiCad check a board: sudo bash scripts/tools/install_kicad.sh"))
         print("capabilities: " + ", ".join("%s=%s" % (k, "yes" if v else "NO") for k, v in cap.items()))
     return cap

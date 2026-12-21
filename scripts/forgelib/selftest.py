@@ -45,6 +45,36 @@ def _validate(rows):
          "mass %+.2f%% agrees, displacement %+.0f%% flagged optimistic" % (mass["error_pct"], disp["error_pct"]))
 
 
+def _kicad(rows):
+    """KiCad opens a board this toolchain made, refills the pour and finds nothing wrong; skipped without KiCad."""
+    import subprocess
+    from . import kicadcheck
+    try:
+        kicad = kicadcheck.find_kicad()
+    except kicadcheck.KiCadMissing:
+        _row(rows, "kicad: board checked by KiCad itself", True, "SKIPPED: KiCad 8 or newer not installed (optional; scripts/tools/install_kicad.sh)")
+        return
+    here = os.path.dirname(os.path.abspath(__file__))
+    sample = os.path.join(here, "..", "..", "examples", "sensor_node")
+    with tempfile.TemporaryDirectory() as temp:
+        made = subprocess.run([sys.executable, os.path.join(here, "..", "forge.py"), "pcb", "auto", os.path.join(sample, "netlist.json"),
+                               "--size", "40x30", "--hole", "3,3,2.7", "--hole", "37,3,2.7", "--hole", "3,27,2.7", "--hole", "37,27,2.7",
+                               "--lock", "J1=4,20,0", "--out", temp], capture_output=True, text=True, timeout=300)
+        boards = [f for f in os.listdir(temp) if f.endswith(".kicad_pcb")]
+        if made.returncode or not boards:
+            _row(rows, "kicad: board checked by KiCad itself", False, "could not make the sample board: " + (made.stdout + made.stderr)[-200:])
+            return
+        try:
+            result = kicadcheck.check(os.path.join(temp, boards[0]), kicad=kicad)
+        except kicadcheck.CheckFailed as error:
+            _row(rows, "kicad: board checked by KiCad itself", False, str(error))
+            return
+    matched = sum(1 for f in result["footprints"] if f["status"] == "match")
+    _row(rows, "kicad: board checked by KiCad itself", result["ok"] and matched == len(result["footprints"]) > 0,
+         "KiCad %s: %d errors, %d missing connections, %d of %d footprints match the library"
+         % (result["kicad_version"], result["drc"]["n_errors"], result["drc"]["n_unconnected"], matched, len(result["footprints"])))
+
+
 def run():
     import cadquery as cq
     from . import fem, materials, meshing
@@ -156,6 +186,7 @@ def run():
     _electronics(rows)
     _pcb(rows)
     _pcb_library(rows)
+    _kicad(rows)
     _printcheck(rows)
     _learn(rows)
 

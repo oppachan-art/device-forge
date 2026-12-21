@@ -12,6 +12,10 @@
 
 `nonlinear` and `impact` simulation cases are solved by CalculiX (GPL-2.0-or-later, https://www.calculix.de), which is found on the PATH (or in `DEVICE_FORGE_CCX`) and run as a separate program. Nothing of CalculiX is part of this repository or linked into it; Device Forge only writes its input files and reads its output. Install it from your system's package manager (`apt-get install calculix-ccx`) and keep its licence terms if you redistribute it.
 
+## KiCad (external program, not included)
+
+`forge.py kicad-check` runs `kicad-cli` and KiCad's Python module (GPL-3.0-or-later, https://www.kicad.org) as separate programs, from the PATH or from a private chroot that `scripts/tools/install_kicad.sh` builds from the Ubuntu archive. Nothing of KiCad is part of this repository or linked into it; Device Forge copies a board file in, reads KiCad's json report out, and reads pad data of KiCad's footprint library to compare it with the board. The footprint library is CC-BY-SA 4.0 with the KiCad libraries exception and is installed with KiCad, not shipped here. Keep KiCad's licence terms if you redistribute it.
+
 ## Software installed on demand (not included)
 
 `forge.py doctor --install` installs Python packages (for example CadQuery, scikit-fem, a TetGen wrapper, shapely, trimesh) and may fetch the ngspice simulator. They are not part of this repository and keep their own licences. Some of them, such as the TetGen mesher, carry copyleft or restrictive terms: check each licence before redistributing a bundled environment or using the toolchain commercially.
