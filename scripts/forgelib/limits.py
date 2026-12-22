@@ -50,7 +50,8 @@ def electrical(nl):
     if fast:
         out.append(_f("LIMIT", "L03", "board layout",
                       "high-speed or radio-style nets present (%s): differential pairs, length matching and controlled impedance "
-                      "are not checked or routed. Use a reference design and a stack-up calculator, or lay out by hand."
+                      "are not routed or checked. `forge.py calc microstrip` (also stripline, coplanar, diff-microstrip and "
+                      "diff-stripline) gives the trace width for the fab's stack-up; then use a reference design, or lay out by hand."
                       % ", ".join(fast[:5])))
     radio = [r for r, p in nl.get("parts", {}).items()
              if RADIO_PART.search("%s %s %s" % (p.get("value", ""), p.get("mpn", ""), p.get("name", "")))]

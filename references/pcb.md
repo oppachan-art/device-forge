@@ -12,7 +12,7 @@ Sections 1 to 9 are the design knowledge; section 10 is how to drive the layout 
 7. Mechanical fit
 8. Outputs and ordering
 9. Pre-order checklist
-10. Using the PCB tools (`forge.py pcb`): commands, `board.json`, custom footprints, checks, output files
+10. Using the PCB tools (`forge.py pcb`): commands, `board.json`, custom footprints, checks, output files, checking with KiCad, trace impedance (`forge.py calc`)
 
 ## 1. Decisions up front
 
@@ -64,8 +64,8 @@ Orient parts consistently (pin 1 same direction where possible) and leave 0.5 mm
 - Via count minimal on fast or sensitive nets; never put a via in an SMD pad unless the process is capped/filled.
 - Keep high-dV/dt nets (switching node, clock) short and away from analog inputs. Do not run tracks under crystals or antennas.
 - Ground: a pour on the bottom layer with stitching vias every 10 to 15 mm and next to each ground pad on the top layer; remove isolated copper islands; check that thermal reliefs exist on hand-soldered through-hole ground pins.
-- USB 2.0 full speed: route D+/D- as a pair, short, of equal length, with ground below; keep the 90 ohm differential impedance goal where the stack-up allows and keep stubs out.
-- High-speed (above about 50 MHz edges, DDR, USB3, HDMI, PCIe), RF and mains-voltage creepage: outside this tool's scope.
+- USB 2.0 full speed: route D+/D- as a pair, short, of equal length, with ground below; keep the 90 ohm differential impedance goal where the stack-up allows and keep stubs out. `forge.py calc diff-microstrip` gives the trace width for it (section 10, “Trace impedance”).
+- High-speed (above about 50 MHz edges, DDR, USB3, HDMI, PCIe), RF and mains-voltage creepage: the router does not handle them. `forge.py calc` sizes a trace for a target impedance; lay such nets out by hand with that width.
 
 ## 6. Power and ground
 
@@ -217,3 +217,45 @@ The built-in DRC, the exporter and the router are one toolchain, so a clean resu
 This is KiCad checking the layout against KiCad's rules and KiCad's library. It is not a check against the part datasheets: tick the footprint list off by hand. Facts about the command line, the report and the exit codes, with sources, are in `references/kicad-cli.md`.
 
 Where this tool stops and a person in KiCad should take over: a board that will not route in the size available, USB high-speed, Ethernet, RF, switching converters with tight layout rules, mains voltage, or more than about 2 A on a track.
+
+### Trace impedance (`forge.py calc`)
+
+The router lays copper at the track width you give it. It does not aim for an impedance, keep a pair together or match lengths. To find the width a controlled-impedance trace needs on your stack-up, use the calculators:
+
+```bash
+python3 <skill>/scripts/forge.py calc microstrip h=1.6mm er=4.4 z0=50                  # 3.017 mm on 1.6 mm FR-4
+python3 <skill>/scripts/forge.py calc microstrip h=0.2mm er=4.2 w=0.3mm                # give the width instead: Z0, eps_eff, delay
+python3 <skill>/scripts/forge.py calc stripline b=0.4mm er=4.2 z0=50                   # between two planes 0.4 mm apart: 0.131 mm
+python3 <skill>/scripts/forge.py calc coplanar h=0.2mm er=4.2 s=0.15mm z0=50           # ground plane below, grounds beside: 0.296 mm
+python3 <skill>/scripts/forge.py calc diff-microstrip h=0.2mm er=4.2 s=0.15mm zdiff=90   # edge-coupled pair: 0.284 mm each
+python3 <skill>/scripts/forge.py calc diff-stripline b=0.4mm er=4.2 s=0.15mm zdiff=100   # 0.0749 mm each
+```
+
+Give exactly one of `w` (the trace width, to get the impedance) and `z0` or `zdiff` (the impedance, to get the width). Lengths are millimetres unless written with a unit (`0.2mm`, `200um`, `8mil`, `0.008in`). `t` is the copper thickness (0.035 mm, 1 oz, by default). `h` is the dielectric height under a microstrip, `b` the spacing of the two planes around a stripline (the strip sits midway), `s` the gap beside a coplanar strip or between the two traces of a pair. `er` is the permittivity at your signal's frequency: FR-4 runs 4.2 to 4.6 and falls with frequency, so use the fab's stack-up report. Each result also gives eps_eff and the delay (1 mm takes √eps_eff × 3.34 ps), and a pair gives both modes (Z_diff = 2 Z_odd, Z_common = Z_even / 2, the coupling, and the odd and even delays, which differ on microstrip). The solver commands take 1.5 to 8 seconds.
+
+**What it computes.** Microstrip uses the Hammerstad and Jensen formulas with their copper-thickness correction, and a 2-D field solver (`scripts/forgelib/tline2d.py`) runs beside it as a check. Stripline, coplanar waveguide over a ground plane and the differential pairs use that solver alone, because copper thickness matters and no closed form for it is accurate enough: 35 µm of copper lowers a 50 ohm stripline on 0.4 mm of dielectric by 17.5% (a thin strip of the same width would be 60.6 ohm) and a coplanar line with 0.15 mm gaps by 9 to 10%. The solver is finite elements on quadratic triangles, with perfect conductors of finite thickness and lossless dielectric layers. The exact formula for a strip of no thickness (Cohn) and the conformal-mapping formula for thin coplanar conductors are printed beside it.
+
+**How far to trust it.** `tests/test_tline.py` checks it against sources other than its own code:
+
+| Check | Result |
+|---|---|
+| Solver against Cohn's exact stripline result (a thin strip at w/b = 0.561 has Z0 = 30π/√er exactly; other widths from the exact formula) | within 0.2% |
+| Solver, mesh twice as fine, or a box twice as large | changes Z0 by 0.003% and 0.014% |
+| Microstrip formula against Pozar's formulas (no thickness) | within 0.5% |
+| Microstrip formula against the solver, copper 35 and 70 µm | 0.01 to 0.13% |
+| Thick stripline against the IPC-2141 formula, in that formula's range | 1 to 2% |
+| Wide thick strip against the parallel-plate value | below it by the fringing, 2.8% at w/b = 20 and 1.4% at 40 |
+| Coplanar, thin conductors, against conformal mapping | 0.2% where the substrate is thicker than three gaps; 0.65% at 1.3 gaps; 1.7% at 0.7 gaps (the formula assumes a magnetic wall at the surface; the solver is converged) |
+| Differential microstrip against the IPC-2141 differential formula | within 3% |
+
+The thick-copper coplanar and pair results rest on the solver's treatment of thickness, which the microstrip and stripline checks above confirm; no independent published value for thick coplanar copper was available to check them against, so allow 2 to 3%.
+
+**What it does not do.**
+
+- Quasi-static and lossless: no dispersion, skin effect, dielectric loss or copper roughness. That is right for impedance up to the low GHz and says nothing about insertion loss or eye diagrams.
+- One uniform dielectric: a stripline's prepreg and core are one average permittivity (weight by thickness), and solder mask over a microstrip, which lowers Z0 by about 1 to 3 ohm, is not modelled.
+- A trace of rectangular section. Etching leaves it trapezoidal and wider at the bottom. Give the fab the target impedance, the layers and the reference planes, and let it adjust the width with its own solver; ±10% is a common tolerance on controlled impedance, and the fab's figure is the one to use.
+- Nothing about vias, connectors, stubs, pads, a return path crossing a plane split, crosstalk to other traces or glass-weave skew. Broadside-coupled pairs, off-centre striplines and coplanar waveguide without a ground plane are not offered.
+- Radio-frequency design: above a couple of GHz, or for S-parameters of a real layout, a 3-D full-wave solver is needed. [openEMS](https://github.com/thliebig/openEMS) with Antmicro's [gerber2ems](https://github.com/antmicro/gerber2ems) (Apache-2.0; Gerber files, a stack-up and port positions in, S-parameters and impedance out) is an open-source route. Device Forge does not install or run either, and has not tested them. For a radio, use a pre-certified module and its reference layout.
+
+Sources of the formulas: E. Hammerstad and O. Jensen, “Accurate models for microstrip computer-aided design” (IEEE MTT-S Digest, 1980); S. B. Cohn, “Characteristic impedance of the shielded-strip transmission line” (IRE Trans. MTT-2, 1954); C. P. Wen, “Coplanar waveguide: a surface strip transmission line suitable for nonreciprocal gyromagnetic device applications” (IEEE Trans. MTT-17, 1969). The cross-check formulas are Pozar's *Microwave Engineering* and IPC-2141.

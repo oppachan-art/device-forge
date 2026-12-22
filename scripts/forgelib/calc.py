@@ -155,16 +155,25 @@ TOOLS = {
     "decoupling": (decoupling, ["i", "dt", "dv"]),
 }
 
+# Trace impedance (tline.py) is loaded on demand: it needs numpy and scipy, the rest of this file needs nothing.
+TLINE = {"microstrip": "microstrip", "stripline": "stripline", "coplanar": "coplanar",
+         "diff-microstrip": "diff_microstrip", "diff-stripline": "diff_stripline"}
+LENGTH_KEYS = ("w", "h", "t", "b", "s")      # kept as text so that 0.2mm, 200um and 8mil keep their unit
+
 
 def main(argv):
     import argparse
     from inspect import signature
     ap = argparse.ArgumentParser(prog="forge calc", description="electronics hand calculations (with formulas)")
-    ap.add_argument("what", choices=sorted(TOOLS))
+    ap.add_argument("what", choices=sorted(list(TOOLS) + list(TLINE)))
     ap.add_argument("--json", action="store_true")
     ap.add_argument("kv", nargs="*", help="key=value pairs, e.g. vs=5 vf=2.0 i=10m")
     a = ap.parse_intermixed_args(argv)
-    fn = TOOLS[a.what][0]
+    if a.what in TLINE:
+        from importlib import import_module
+        fn = getattr(import_module(".tline", __package__), TLINE[a.what])
+    else:
+        fn = TOOLS[a.what][0]
     kw = {}
     for item in a.kv:
         k, separator, v = item.lstrip("-").partition("=")
@@ -172,7 +181,7 @@ def main(argv):
             ap.error(f"expected key=value, got {item!r}")
         if v.lower() in ("true", "false"):
             kw[k] = v.lower() == "true"
-        elif k in ("mode", "series"):
+        elif k in ("mode", "series") or k in LENGTH_KEYS:
             kw[k] = v
         else:
             try:
@@ -185,14 +194,15 @@ def main(argv):
         ap.error(f"{a.what}: {error}. Parameters: {', '.join(signature(fn).parameters)}")
     try:
         res = fn(**kw)
-    except (ValueError, ZeroDivisionError) as error:
+    except (ValueError, ZeroDivisionError, RuntimeError) as error:
         ap.error(f"{a.what}: {error}")
     if a.json:
         import json
         print(json.dumps(res, indent=2))
     else:
+        width = max(22, max(len(k) for k in res) + 1)
         for k, v in res.items():
             if v is None:
                 continue
-            print("%-22s %s" % (k, ("%.5g" % v) if isinstance(v, float) else v))
+            print("%-*s %s" % (width, k, ("%.5g" % v) if isinstance(v, float) else v))
     return 0

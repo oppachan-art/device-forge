@@ -45,6 +45,21 @@ def _validate(rows):
          "mass %+.2f%% agrees, displacement %+.0f%% flagged optimistic" % (mass["error_pct"], disp["error_pct"]))
 
 
+def _impedance(rows):
+    """The trace-impedance solver against an exact result, and the microstrip formula against the solver."""
+    import math
+    from . import tline, tline2d
+    b, er = 1.0, 4.0
+    w = 2.0 * math.log(1.0 + math.sqrt(2.0)) / math.pi * b       # K(k) = K(k') here, so Z0 is exactly 30 pi / sqrt(er) for a thin strip
+    z = tline2d.line([(b, er)], (-w / 2, w / 2, b / 2, b / 2), ymax=b)["z0"]
+    exact = 30.0 * math.pi / math.sqrt(er)
+    _row(rows, "impedance: stripline exact point", abs(z / exact - 1.0) < 0.004,
+         "field solver %.3f ohm vs Cohn's exact 30 pi / sqrt(er) = %.3f ohm (%+.2f%%)" % (z, exact, (z / exact - 1.0) * 100))
+    r = tline.microstrip(h=1.6, er=4.4, z0=50)
+    _row(rows, "impedance: microstrip vs solver", 2.8 < r["w_mm"] < 3.2 and abs(r["agreement_pct"]) < 1.0,
+         "50 ohm on 1.6 mm FR-4 needs %.3f mm; formula and field solver differ by %+.2f%%" % (r["w_mm"], r["agreement_pct"]))
+
+
 def _kicad(rows):
     """KiCad opens a board this toolchain made, refills the pour and finds nothing wrong; skipped without KiCad."""
     import subprocess
@@ -186,6 +201,7 @@ def run():
     _electronics(rows)
     _pcb(rows)
     _pcb_library(rows)
+    _impedance(rows)
     _kicad(rows)
     _printcheck(rows)
     _learn(rows)

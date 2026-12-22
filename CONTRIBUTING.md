@@ -18,7 +18,7 @@ git clone https://github.com/oppachan-art/device-forge
 cd device-forge
 python3 scripts/forge.py doctor --install
 python3 tests/test_smoke.py          # fast checks
-python3 scripts/forge.py selftest    # 48 checks, about a minute
+python3 scripts/forge.py selftest    # 50 checks, about a minute
 ```
 
 Run `selftest` before you open a pull request that touches `scripts/forgelib/`. Run `python3 tests/test_smoke.py` for any change.
