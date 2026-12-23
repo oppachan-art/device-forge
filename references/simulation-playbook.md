@@ -63,7 +63,7 @@ At least one `fixed` entry is required (otherwise the part floats). Symmetry pla
   "probes": [ {"name": "chip", "region": R, "quantity": "T_max"} ],
 }
 ```
-Needs a way for heat to leave (`convection` or `fixed_T`). The solver reports an energy balance; it should be under 1%. Typical film coefficients: still air on a plastic or painted surface 8 to 12 W/m2K (about 5 from convection plus about 5 from radiation), a bare shiny metal surface 5 to 7, a small fan 25 to 60, strong forced air 50 to 150. Use the lower number when unsure.
+Needs a way for heat to leave (`convection` or `fixed_T`). The solver reports an energy balance; it should be under 1%. Typical film coefficients: still air on a plastic or painted surface 8 to 12 W/m2K (about 5 from convection plus about 5 from radiation), a bare shiny metal surface 5 to 7, a small fan 25 to 60, strong forced air 50 to 150. Use the lower number when unsure, or work the convection part out from size and temperature with `forge.py calc convection` (section 8).
 
 ### Modal
 ```python
@@ -203,7 +203,21 @@ Beam (length L, load P, modulus E, second moment I = b h^3 / 12, section modulus
 Heat:
 - Conduction R = L / (k A) (K/W). Convection R = 1 / (h A). Temperature rise = power x total resistance.
 - Fin: heat rate q = sqrt(h P k A) (T0 - Tamb) tanh(m L), m = sqrt(h P / (k A)).
-- Enclosure with no vents, power P, outer area A, h about 10 W/m2K: surface rise about P / (h A). A 2 W device in a 100 x 60 x 30 mm box (A about 0.0192 m2) rises about 10 K above ambient.
+- Enclosure with no vents, power P, outer area A, h about 10 W/m2K: surface rise about P / (h A). A 2 W device in a 100 x 60 x 30 mm box (A about 0.022 m2 all round) rises about 9 K above ambient; `calc enclosure` gives 8.5 K for it raised on feet and 11 K standing on a surface that takes no heat.
+
+### Flow and convection (`forge.py calc`)
+
+```bash
+python3 <skill>/scripts/forge.py calc pipe d_mm=4 length_m=1.5 flow_ml_min=1000 k_minor=1.5     # pressure drop in tubing
+python3 <skill>/scripts/forge.py calc convection mode=vertical length_mm=80 t_surface_c=60 t_fluid_c=25   # h of a surface
+python3 <skill>/scripts/forge.py calc enclosure width_mm=100 depth_mm=60 height_mm=30 power_w=2   # skin temperature of a box
+```
+
+- `pipe`: Darcy-Weisbach, with 64/Re in laminar and Colebrook-White (the Moody chart) in turbulent flow, plus the loss coefficients of bends and fittings (`k_minor`); straight round tube, water or air at 1 atm. It flags transitional, still-developing and compressible flow.
+- `convection`: `vertical`, `horizontal_up` and `horizontal_down` (natural), `plate` and `pipe` (forced). Its `h_w_m2k` is the convection part of `h_Wm2K` in a thermal case: add radiation, about 5 W/m2K for painted or plastic surfaces in still air.
+- `enclosure`: natural convection and radiation from every face of a sealed box, solved for the temperature of its skin. The air and parts inside run hotter.
+
+Property values come from tables computed with CoolProp. Natural convection correlations scatter by about 20% and forced ones by about 10%, and they assume clean, simple shapes: flow around a heat sink, through a manifold or driven by a fan inside a box needs a CFD run or a test.
 
 ## 9. Thin-walled housings and symmetry
 

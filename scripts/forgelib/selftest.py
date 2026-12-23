@@ -60,6 +60,23 @@ def _impedance(rows):
          "50 ohm on 1.6 mm FR-4 needs %.3f mm; formula and field solver differ by %+.2f%%" % (r["w_mm"], r["agreement_pct"]))
 
 
+def _fluid(rows):
+    """Pipe pressure drop against Hagen-Poiseuille, and the heat balance of a sealed box."""
+    import math
+    from . import fluid
+    r = fluid.pipe(d_mm=2, length_m=1, flow_ml_min=60)                                       # water at 20 C, 1 mL/s
+    exact = 128.0 * 1.0016e-3 * 1.0 * 1e-6 / (math.pi * 2e-3 ** 4)
+    _row(rows, "fluid: laminar pipe (Hagen-Poiseuille)", abs(r["dp_pa"] / exact - 1.0) < 0.001,
+         "%.0f Pa vs 128 mu L Q / (pi d^4) = %.0f Pa" % (r["dp_pa"], exact))
+    b = fluid.enclosure(100, 100, 50, 2.0)
+    skin, air = b["t_surface_c"] + 273.15, 298.15
+    radiated = 0.9 * 5.670374419e-8 * b["area_m2"] * (skin ** 4 - air ** 4)
+    _row(rows, "fluid: sealed box heat balance", abs(b["convection_w"] + b["radiation_w"] - 2.0) < 1e-6
+         and abs(b["radiation_w"] / radiated - 1.0) < 1e-6 and 4.0 < b["rise_k"] < 6.0,
+         "2 W leaves a 100 x 100 x 50 mm box %.1f K above ambient (%.2f W convected, %.2f W radiated)"
+         % (b["rise_k"], b["convection_w"], b["radiation_w"]))
+
+
 def _kicad(rows):
     """KiCad opens a board this toolchain made, refills the pour and finds nothing wrong; skipped without KiCad."""
     import subprocess
@@ -202,6 +219,7 @@ def run():
     _pcb(rows)
     _pcb_library(rows)
     _impedance(rows)
+    _fluid(rows)
     _kicad(rows)
     _printcheck(rows)
     _learn(rows)

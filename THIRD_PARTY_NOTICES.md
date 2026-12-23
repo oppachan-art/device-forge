@@ -8,6 +8,10 @@
 
 `assets/norms/open_hardware_norms.json` and `references/open-hardware-norms.md` hold numbers measured on files published by fourteen open-hardware projects, with each project's name, licence and commit. No files or code from those projects are included. The list is in `references/open-hardware-norms.md`.
 
+## Water and air properties (numbers only)
+
+The property tables in `scripts/forgelib/fluid.py` were computed with CoolProp 8.1.0 (MIT License, https://github.com/CoolProp/CoolProp), which uses the IAPWS-95 formulation for water and Lemmon and co-workers' equations for air. No CoolProp code is included, and it is not needed to run Device Forge.
+
 ## CalculiX (external program, not included)
 
 `nonlinear` and `impact` simulation cases are solved by CalculiX (GPL-2.0-or-later, https://www.calculix.de), which is found on the PATH (or in `DEVICE_FORGE_CCX`) and run as a separate program. Nothing of CalculiX is part of this repository or linked into it; Device Forge only writes its input files and reads its output. Install it from your system's package manager (`apt-get install calculix-ccx`) and keep its licence terms if you redistribute it.

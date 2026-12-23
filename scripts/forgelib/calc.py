@@ -155,23 +155,41 @@ TOOLS = {
     "decoupling": (decoupling, ["i", "dt", "dv"]),
 }
 
-# Trace impedance (tline.py) is loaded on demand: it needs numpy and scipy, the rest of this file needs nothing.
-TLINE = {"microstrip": "microstrip", "stripline": "stripline", "coplanar": "coplanar",
-         "diff-microstrip": "diff_microstrip", "diff-stripline": "diff_stripline"}
+# Loaded on demand (trace impedance needs numpy and scipy, the rest of this file nothing): command -> (module, function)
+LAZY = {"microstrip": ("tline", "microstrip"), "stripline": ("tline", "stripline"), "coplanar": ("tline", "coplanar"),
+        "diff-microstrip": ("tline", "diff_microstrip"), "diff-stripline": ("tline", "diff_stripline"),
+        "pipe": ("fluid", "pipe"), "convection": ("fluid", "convection"), "enclosure": ("fluid", "enclosure")}
 LENGTH_KEYS = ("w", "h", "t", "b", "s")      # kept as text so that 0.2mm, 200um and 8mil keep their unit
+TEXT_KEYS = ("mode", "series", "fluid", "wall", "bottom")
+# A key that names its unit takes a plain number in that unit, with or without the unit after it. Read as an SI prefix, the
+# m of "2mm" or "2000mAh" would silently divide the value by 1000.
+KEY_UNITS = (("_ml_min", "ml/min", "mL/min"), ("_m_s", "m/s", "m/s"), ("_mah", "mah", "mAh"), ("_mm", "mm", "mm"),
+             ("_ma", "ma", "mA"), ("_m", "m", "m"), ("_c", "(?:deg|\u00b0)? ?c", "deg C"), ("_w", "w", "W"))
+
+
+def unit_value(key, text):
+    """The number given for a key such as d_mm or t_fluid_c, or None when the key does not name a unit."""
+    for suffix, unit, name in KEY_UNITS:
+        if key.endswith(suffix):
+            m = re.fullmatch(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(?:%s)?\s*" % unit, text, re.IGNORECASE)
+            if not m:
+                raise ValueError("%s is in %s: give a plain number, not %r" % (key, name, text))
+            return float(m.group(1))
+    return None
 
 
 def main(argv):
     import argparse
     from inspect import signature
     ap = argparse.ArgumentParser(prog="forge calc", description="electronics hand calculations (with formulas)")
-    ap.add_argument("what", choices=sorted(list(TOOLS) + list(TLINE)))
+    ap.add_argument("what", choices=sorted(list(TOOLS) + list(LAZY)))
     ap.add_argument("--json", action="store_true")
     ap.add_argument("kv", nargs="*", help="key=value pairs, e.g. vs=5 vf=2.0 i=10m")
     a = ap.parse_intermixed_args(argv)
-    if a.what in TLINE:
+    if a.what in LAZY:
         from importlib import import_module
-        fn = getattr(import_module(".tline", __package__), TLINE[a.what])
+        module, name = LAZY[a.what]
+        fn = getattr(import_module("." + module, __package__), name)
     else:
         fn = TOOLS[a.what][0]
     kw = {}
@@ -181,9 +199,16 @@ def main(argv):
             ap.error(f"expected key=value, got {item!r}")
         if v.lower() in ("true", "false"):
             kw[k] = v.lower() == "true"
-        elif k in ("mode", "series") or k in LENGTH_KEYS:
+        elif k in TEXT_KEYS or k in LENGTH_KEYS:
             kw[k] = v
         else:
+            try:
+                number = unit_value(k, v)
+            except ValueError as error:
+                ap.error(f"{a.what}: {error}")
+            if number is not None:
+                kw[k] = number
+                continue
             try:
                 kw[k] = parse_value(v)
             except ValueError:
