@@ -380,13 +380,13 @@ def main(args):
         except (ValueError, AssertionError):
             print("--bed must look like 220x220x250 (mm)")
             return 2
-    params = {}
-    for kv in args.set or []:
-        k, v = kv.split("=", 1)
-        try:
-            params[k] = json.loads(v)
-        except ValueError:
-            params[k] = v
+    for name in ("nozzle", "layer"):
+        value = getattr(args, name)
+        if value is not None and not value > 0:
+            print("--%s must be a positive number of mm" % name)
+            return 2
+    from .cli import key_values
+    params = key_values(args.set)
     try:
         res = check(args.part, params, bed=bed, nozzle=args.nozzle, layer=args.layer, overhang_deg=args.overhang, bridge_mm=args.bridge)
     except PrintCheckError as e:

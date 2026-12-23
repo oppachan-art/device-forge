@@ -9,7 +9,7 @@ import subprocess
 import sys
 import venv
 
-from forgelib.doctor import PIP
+from forgelib.doctor import OPTIONAL, PIP
 from forgelib.report import browser
 
 HERE = Path(__file__).resolve().parent
@@ -41,6 +41,13 @@ def packages(requirements):
     subprocess.run(cmd + requirements, check=True)
 
 
+def blockers(status):
+    """What a doctor report says is missing and must not be: {} when the runtime can be used."""
+    out = {name: item["why"] for name, item in status["modules"].items() if not item["ok"]}
+    out.update({name: "not available" for name, ok in status["capabilities"].items() if not ok and name not in OPTIONAL})
+    return out
+
+
 def provision():
     from forgelib.doctor import find_ngspice, install_ngspice
 
@@ -67,10 +74,9 @@ def provision():
     if check.returncode and not check.stdout.strip():
         raise RuntimeError("Device Forge doctor failed: " + check.stderr[-1200:])
     status = json.loads(check.stdout)
-    missing = [name for name, item in status["modules"].items() if not item["ok"]]
-    if missing or not all(status["capabilities"].values()):
-        failures = {name: status["modules"][name]["why"] for name in missing}
-        raise RuntimeError(f"Toolchain verification failed: {failures}, {status['capabilities']}")
+    failures = blockers(status)
+    if failures:
+        raise RuntimeError(f"Toolchain verification failed: {failures}")
     # Changing the requirements automatically invalidates the readiness file.
     marker().touch()
 

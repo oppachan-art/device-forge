@@ -4,6 +4,21 @@ All notable changes are listed here, newest first. The version is in `VERSION`.
 
 ## Unreleased
 
+- Fix first-time setup: `setup_runtime.py` stopped with “Toolchain verification failed” unless KiCad and CalculiX were installed, although both are optional. That also broke the chat installer.
+- Refuse a static or buckling case whose supports leave the part free to move. It used to pass with a displacement of billions of millimetres and a healthy-looking safety factor. The message says how many of the six rigid-body motions are free.
+- Fix vibration modes of a free part, which could include a false mode near 0 Hz, miss one of a pair and be several percent off. A partly held part now skips the motions its supports leave free. Checked against the torsion and stretching frequencies of a free bar.
+- Fix the force-balance error of torques, couples and prescribed displacements, which was shown as hundreds or thousands of percent for a correct solution. It is now relative to the sum of all nodal loads.
+- Static, modal and buckling cases run about 3 times faster (the sensor-arm case took 31 s and takes 10 s on the same two-core machine) with results that agree to nine digits. The stiffness matrix is assembled from six scalar matrices, and factorised as symmetric, which also stores 40% fewer entries.
+- `forge.py calc` reads `1meg` as 1e6 (it was 0.001), `4k7`, `2R2` and `3V3`, and both micro signs. It refuses letters that are neither a prefix nor a unit, and inputs that have no physical answer: an LDO that steps up, a negative current, a derating of 80.
+- The rule check and the placer read a capacitor's value when its rating follows (`10uF 25V X7R`). Such capacitors were ignored, which gave false decoupling warnings. A net that names a missing part is reported as E01 instead of ending the check with a traceback.
+- Options with a typo stop instead of being ignored: `pcb --set` with an unknown rule, `--lock` or `--edge` with an unknown part, `--lock` with an angle that is not a multiple of 90, and `eval --only` with an unknown case. `eval --set` warns about a parameter the design does not have.
+- `optimize` checks its configuration first. A constraint written `=<` was read as `>=` and reported as met; a misspelt variable or metric used up the budget or ended in a traceback.
+- `power` names a net that nothing feeds and regulators that feed each other in a loop.
+- `fatigue` refuses NaN and infinite stresses, which it reported as unlimited life. Materials refuse a Poisson ratio of 0.5 or more.
+- The sensor-node board example runs after the documented setup: its script called a Python without the tools. A command that misses a package now points to `setup_runtime.py`.
+- Missing files and bad arguments end in one line and exit status 2. Set `DEVICE_FORGE_DEBUG=1` to see the traceback.
+- `python3 tests/test_report.py` runs its tests; it ended without running any.
+- PDF reports print when Chrome runs as root, as in a container.
 - Add flow and heat-transfer calculators to `forge.py calc`: `pipe` (pressure drop in a tube: 64/Re or Colebrook-White, plus fitting losses), `convection` (heat-transfer coefficient for vertical and horizontal surfaces, a flat plate or the inside of a tube, in air or water) and `enclosure` (skin temperature of a sealed box from natural convection and radiation). Properties come from tables computed with CoolProp 8.1; checked against CoolProp between the table rows, Hagen-Poiseuille, the Colebrook equation and the Moody chart, and hand calculations of the Churchill-Chu, McAdams, Pohlhausen, Gnielinski and Dittus-Boelter correlations. Natural convection scatters by about 20% and forced by about 10%. `selftest` runs two of the checks.
 - Fix `forge.py calc` reading a unit written after a value as "milli": `capacity_mah=2000mAh` was read as 2 mAh and `avg_ma=10mA` as 0.01 mA. An argument that names its unit (`capacity_mah`, `d_mm`, `t_fluid_c` and so on) now takes a plain number, with or without that unit, and refuses any other suffix.
 - Fix the rule of thumb in the simulation guide: a 100 x 60 x 30 mm box has about 0.022 m2 of surface, not 0.0192 m2.

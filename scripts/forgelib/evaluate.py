@@ -46,11 +46,19 @@ def evaluate(design, params=None, out_dir=None, h_scale=1.0, keep_fields=False, 
             raise ValueError("h_scale must be finite and positive")
         auto_budget = max(1, min(int(max_tets / max(h_scale, 0.3) ** 3), max(60000, max_tets)))
         mod = cad.load_design(design)
-        p = {**cad.default_params(mod), **(params or {})}
+        defaults = cad.default_params(mod)
+        p = {**defaults, **(params or {})}
         res["params"] = p
+        unknown = sorted(set(params or {}) - set(defaults)) if defaults else []
+        if unknown:
+            res["warnings"].append("parameter(s) %s are not in PARAMS of this design, so they may change nothing; it has: %s"
+                                   % (", ".join(unknown), ", ".join(defaults)))
         shape, nsol = cad.to_solid(mod.build(p))
         cases = mod.cases(p) if hasattr(mod, "cases") else {}
         if only:
+            absent = sorted(set(only) - set(cases))
+            if absent:
+                raise ValueError("no case named %s; this design has: %s" % (", ".join(absent), ", ".join(cases) or "none"))
             cases = {k: v for k, v in cases.items() if k in only}
         mat_name = getattr(mod, "MATERIAL", None)
         if not mat_name and cases:

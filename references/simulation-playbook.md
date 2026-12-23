@@ -176,7 +176,7 @@ Safety factor on yield (peak stress read with a probe, not at a singularity):
 ## 6. Supports, and what makes a result wrong
 
 - A support that is stiffer than reality (a fully fixed face where the real part sits on a bolt head) concentrates stress and reduces deflection. Prefer fixing the hole wall of a bolt, or the contact patch under the bolt head, over the whole mounting face.
-- Not enough supports: the solver stops with an error (rigid body motion). Too many: results look great and are wrong. Constrain the minimum that represents the real mounting.
+- Not enough supports: the solver stops with an error, because the supports together must stop all six rigid-body motions (a face held only along its normal can still slide and turn). Too many: results look great and are wrong. Constrain the minimum that represents the real mounting.
 - Symmetry: cut the model at a symmetry plane and fix only the DOF normal to that plane (`"dofs": "x"`). Loads and geometry must both be symmetric. A quarter model needs two symmetry planes. Do not use symmetry for modal analysis unless you accept missing modes of other symmetry types.
 - Check `reaction_N` equals minus `applied_N`, and that the applied total is what you intended. The solver warns when a force region assembles to the wrong total.
 

@@ -34,6 +34,9 @@ def resolve(spec):
     for need in ("E_GPa", "nu", "density_kgm3"):
         if need not in m:
             raise KeyError("material %r lacks %s" % (m.get("name"), need))
+    if not (float(m["E_GPa"]) > 0 and float(m["density_kgm3"]) > 0 and -1.0 < float(m["nu"]) < 0.5):
+        raise ValueError("material %r: E_GPa and density_kgm3 must be positive and nu below 0.5 (rubber-like materials: 0.49 at most)"
+                         % m.get("name"))
     out = dict(m)
     out["E"] = float(m["E_GPa"]) * 1e3               # MPa
     out["nu"] = float(m["nu"])

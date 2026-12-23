@@ -28,6 +28,14 @@ def run(cfg):
         ld["_avg"] = sum(_i_ma(s) * float(s.get("duty", 0)) for s in ld["states"].values())
         ld["_peak"] = max(_i_ma(s) for s in ld["states"].values())
     by_vout = {r["net"]: r for r in regs}
+    for what, name, net in [("load", l["name"], l["net"]) for l in loads] + [("regulator", r["name"], r["vin_net"]) for r in regs]:
+        path = [net]
+        while path[-1] != bat["net"]:
+            if path[-1] not in by_vout:
+                raise ValueError("%s %s: net %s is fed by neither the battery (%s) nor a regulator" % (what, name, path[-1], bat["net"]))
+            path.append(by_vout[path[-1]]["vin_net"])
+            if path[-1] in path[:-1]:
+                raise ValueError("%s %s: the regulators feed each other in a loop (%s)" % (what, name, " <- ".join(path)))
 
     def vin_of(net, which):
         if net == bat["net"]:

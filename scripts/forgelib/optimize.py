@@ -148,11 +148,29 @@ def _elasticities(U_x, Y, keys, names):
     return out
 
 
+def check_config(cfg, params=None):
+    """Refuse a configuration the search would misread, before any time is spent on it. params: the design's PARAMS, when known."""
+    for c in cfg.get("constraints", []):
+        if c.get("op") not in ("<=", "<", ">=", ">"):
+            raise ValueError("constraint on %s: op must be <=, <, >= or >, got %r" % (c.get("metric"), c.get("op")))
+    if cfg["objective"].get("sense", "min") not in ("min", "max"):
+        raise ValueError("objective.sense must be min or max, got %r" % cfg["objective"]["sense"])
+    for v in cfg["variables"]:
+        lo, hi = float(v["lo"]), float(v["hi"])
+        if not lo < hi:
+            raise ValueError("variable %s: lo (%g) must be below hi (%g)" % (v["name"], lo, hi))
+        if v.get("scale") == "log" and lo <= 0:
+            raise ValueError("variable %s: a log scale needs lo above 0" % v["name"])
+        if params and v["name"] not in params:
+            raise ValueError("variable %s is not a parameter of the design; it has: %s" % (v["name"], ", ".join(params)))
+
+
 def optimize(design, cfg, out_dir, log=print):
     from scipy.optimize import differential_evolution
     from scipy.stats import qmc
     from .meshing import validate_tet_count
 
+    check_config(cfg)
     os.makedirs(out_dir, exist_ok=True)
     sp = Space(cfg["variables"])
     d = len(cfg["variables"])
@@ -207,8 +225,9 @@ def optimize(design, cfg, out_dir, log=print):
             n = len(rows) + 1
             if res.get("ok"):
                 m = res["metrics"]
-                if obj["metric"] not in m:
-                    res = {"ok": False, "error": "objective metric %r not produced (available: %s)" % (obj["metric"], ", ".join(sorted(m))[:300])}
+                absent = [k for k in keys if k not in m]
+                if absent:
+                    res = {"ok": False, "error": "metric %s not produced (available: %s)" % (", ".join(absent), ", ".join(sorted(m)))}
             if res.get("ok"):
                 viol, _ = _violation(m, cons)
                 X.append(x); U.append(u); Y.append(m)
@@ -220,12 +239,8 @@ def optimize(design, cfg, out_dir, log=print):
             else:
                 failed.append(u)
                 rows.append({"n": n, "source": tag, **{k: float(v) for k, v in zip(sp.names, x)}, "objective": None,
-                             "violation": None, "feasible": False, "error": str(res.get("error"))[:160]})
+                             "violation": None, "feasible": False, "error": str(res.get("error"))[:400]})
                 log("  #%02d %-9s %s -> FAILED: %s" % (n, tag, ", ".join("%s=%.3g" % (a, b) for a, b in zip(sp.names, x)), str(res.get("error"))[:120]))
-
-    def best_index():
-        feas = [i for i, r in enumerate([r for r in rows if r.get("objective") is not None]) if r_ok(i)]
-        return feas
 
     def r_ok(i):
         return _violation(Y[i], cons)[0] <= 1e-9
@@ -238,6 +253,8 @@ def optimize(design, cfg, out_dir, log=print):
         run_batch([u0] + list(lhs), "init", h_search)
         stall, it = 0, 0
         best_obj = None
+        if not Y:
+            raise RuntimeError("every design of the initial sample failed: %s" % rows[0]["error"])
         while len(rows) < max_evals:
             it += 1
             if len(Y) < d + 2:

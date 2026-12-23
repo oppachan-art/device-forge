@@ -34,6 +34,8 @@ def print_pdf(source, target):
             command = [chrome, "--headless", "--no-first-run", "--disable-background-networking",
                        "--disable-extensions", "--no-pdf-header-footer", "--user-data-dir=" + profile,
                        "--print-to-pdf=" + str(target), source.as_uri()]
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                command.insert(1, "--no-sandbox")      # Chrome refuses to start as root (containers, CI); the page is our own file
             run = subprocess.run(command, capture_output=True, text=True, timeout=180)
             if run.returncode:
                 raise RuntimeError("PDF printing failed: " + run.stderr[-500:])

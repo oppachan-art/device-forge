@@ -43,7 +43,7 @@ class FEMScaling(unittest.TestCase):
             with self.subTest(case=case):
                 with patch.object(fem, "_MAX_ASSEMBLY_TRIPLETS", 1_000_000):
                     expected = fem.run_case(self.model, case, self.mat, keep_fields=True)
-                # The scalar form gets 9 elements per chunk, the vector forms one each.
+                # The scalar forms get 9 elements per chunk, the vector basis (loads, stresses) one.
                 with patch.object(fem, "_MAX_ASSEMBLY_TRIPLETS", 900):
                     actual = fem.run_case(self.model, case, self.mat, keep_fields=True)
 
@@ -58,6 +58,18 @@ class FEMScaling(unittest.TestCase):
                     if key == "mode1_U" and np.vdot(values, reference) < 0:
                         values = -values
                     np.testing.assert_allclose(values, reference, rtol=1e-8, atol=1e-8)
+
+    def test_stiffness_and_mass_match_the_vector_forms_of_scikit_fem(self):
+        import skfem
+        from skfem.helpers import dot
+        from skfem.models.elasticity import linear_elasticity
+        from forgelib import fem
+
+        element = skfem.ElementVector(skfem.ElementTetP2())
+        basis, K, M = fem._elastic_matrices(self.model.mesh, element, 51.0, 26.0, mass=True)
+        for ours, form in ((K, linear_elasticity(51.0, 26.0)), (M, skfem.BilinearForm(lambda u, v, w: dot(u, v)))):
+            reference = skfem.asm(form, basis)
+            self.assertLess(abs(ours - reference).max(), 1e-12 * abs(reference).max())
 
     def test_dof_guard_runs_before_basis_construction(self):
         import skfem

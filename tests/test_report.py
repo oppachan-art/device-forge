@@ -83,3 +83,7 @@ class Reports(unittest.TestCase):
             (Path(temp) / "result.json").write_text('{"ok":false,"error":"invalid solid"}')
             with self.assertRaisesRegex(ValueError, "invalid solid"):
                 report.compose(argparse.Namespace(run=temp))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
