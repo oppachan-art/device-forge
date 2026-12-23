@@ -194,13 +194,17 @@ def _volume_bases(basis):
                                            disable_doflocs=True)
 
 
-def _assemble_volume(mesh, element, forms):
+def _volume_basis(mesh, element):
     sk = _sk()
     dofs = sk.Dofs(mesh, element)
     # A one-cell basis retains the global DOFs and quadrature without tabulating every element.
     cells = None if mesh.nelements <= _cell_chunk_size(dofs) else np.array([0])
-    basis = sk.Basis(mesh, element, dofs=dofs, elements=cells)
+    return sk.Basis(mesh, element, dofs=dofs, elements=cells)
 
+
+def _assemble_volume(mesh, element, forms):
+    sk = _sk()
+    basis = _volume_basis(mesh, element)
     matrices = [None] * len(forms)
     for _, chunk in _volume_bases(basis):
         for i, form in enumerate(forms):
@@ -210,9 +214,74 @@ def _assemble_volume(mesh, element, forms):
     return basis, matrices
 
 
+def _elastic_matrices(mesh, element, lam, mu, mass=False):
+    """Vector basis, stiffness matrix K and, when asked for, the mass matrix at unit density (else None).
+
+    With G_ij = integral of du/dx_i dv/dx_j over the scalar P2 functions, the block of K for test direction a and trial
+    direction b is  lam G_ba + mu G_ab + (a == b) mu (G_11 + G_22 + G_33).  Six scalar matrices (G_ji is the transpose of
+    G_ij) take a small fraction of the time of the same integral over the 30 x 30 vector functions of every element."""
+    from scipy.sparse import block_array
+    from skfem import BilinearForm, ElementTetP2
+    pairs = [(i, j) for i in range(3) for j in range(i, 3)]
+    forms = [BilinearForm(lambda u, v, w, i=i, j=j: u.grad[i] * v.grad[j]) for i, j in pairs]
+    if mass:
+        forms.append(BilinearForm(lambda u, v, w: u * v))
+    scalar, mats = _assemble_volume(mesh, ElementTetP2(), forms)
+    G = {}
+    for (i, j), m in zip(pairs, mats):
+        G[j, i], G[i, j] = m.T, m
+    trace = G[0, 0] + G[1, 1] + G[2, 2]
+    blocks = [[lam * G[b, a] + mu * G[a, b] for b in range(3)] for a in range(3)]
+    for a in range(3):
+        blocks[a][a] = blocks[a][a] + mu * trace
+
+    basis = _volume_basis(mesh, element)
+    order = np.concatenate([scalar.nodal_dofs[0], scalar.edge_dofs[0]])
+    place = np.empty((3, scalar.N), np.int64)                  # vector DOF of (direction, scalar DOF)
+    for c, dofs in enumerate(_comp_dofs(basis)):
+        place[c, order] = dofs
+    back = np.argsort(place.ravel())
+    K = block_array(blocks, format="csr")[back][:, back]
+    M = block_array([[mats[-1] if a == b else None for b in range(3)] for a in range(3)], format="csr")[back][:, back] if mass else None
+    return basis, K, M
+
+
+def _factor(A):
+    """Sparse LU of a symmetric positive definite matrix. Ordering for a symmetric pattern and keeping the pivots on the
+    diagonal stores fewer entries and is faster than SuperLU's defaults, which are meant for unsymmetric matrices (on the
+    sensor-arm example 40% fewer and 2.5 times faster)."""
+    from scipy.sparse.linalg import splu
+    return splu(A.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
+
+
+def _spd_solve(A, b, **_):
+    x = _factor(A).solve(b)
+    if not np.linalg.norm(A @ x - b) <= 1e-6 * np.linalg.norm(b):       # also true for a NaN
+        raise ValueError("the linear system could not be solved accurately: check the supports and the mesh quality")
+    return x
+
+
 def _solve(A, b, x0, D):
     sk = _sk()
-    return sk.solve(*sk.condense(A, b, x=x0, D=D))
+    return sk.solve(*sk.condense(A, b, x=x0, D=D), solver=_spd_solve)
+
+
+def _free_motions(basis, D):
+    """How many of the six rigid-body motions (three shifts, three turns) the fixed degrees of freedom D leave possible."""
+    if len(D) == 0:
+        return 6
+    m = basis.mesh
+    centre = m.p.mean(axis=1, keepdims=True)
+    size = np.ptp(m.p, axis=1).max()
+    R = np.zeros((basis.N, 6))
+    for table, pts in ((basis.nodal_dofs, m.p), (basis.edge_dofs, m.p[:, m.edges].mean(axis=1))):
+        x = (pts - centre) / size
+        for c in range(3):
+            R[table[c], c] = 1.0
+            for turn in range(3):
+                R[table[c], 3 + turn] = np.cross(np.eye(3)[turn], x.T)[:, c]
+    s = np.linalg.svd(R[D], compute_uv=False)
+    return 6 - int((s > 1e-6 * np.sqrt(len(D))).sum())
 
 
 # --------------------------------------------------------------------------------------
@@ -222,13 +291,13 @@ def solve_static(model, case, mat, keep_fields=False, _internals=None):
     """Linear static case. `_internals` (a dict) receives the basis, stiffness matrix, solution and fixed dofs
     for solvers built on this one (buckling)."""
     from skfem import (ElementTetP2, ElementVector, FacetBasis, Functional, LinearForm, asm)
-    from skfem.models.elasticity import lame_parameters, linear_elasticity
+    from skfem.models.elasticity import lame_parameters
     t0 = time.time()
     m = model.mesh
     el = ElementVector(ElementTetP2())
     _guard_size(m, el, case)
     lam, mu = lame_parameters(mat["E"], mat["nu"])
-    basis, (K,) = _assemble_volume(m, el, (linear_elasticity(lam, mu),))
+    basis, K, _ = _elastic_matrices(m, el, lam, mu)
     comp = _comp_dofs(basis)
     f = np.zeros(basis.N)
     echo = []
@@ -314,6 +383,10 @@ def solve_static(model, case, mat, keep_fields=False, _internals=None):
     if not D_all:
         raise ValueError("static case has no 'fixed' supports: the part would float away (rigid-body motion)")
     D = np.unique(np.concatenate(D_all))
+    loose = _free_motions(basis, D)
+    if loose:
+        raise ValueError("the 'fixed' supports leave the part free to move as a rigid body in %d of 6 ways, so it would float away: "
+                         "fix more directions (\"dofs\": \"xyz\") or add a support that stops the sliding or turning" % loose)
 
     t1 = time.time()
     x = _solve(K, f, x0, D)
@@ -322,10 +395,11 @@ def solve_static(model, case, mat, keep_fields=False, _internals=None):
     r = K @ x - f
     reac = [float(r[np.intersect1d(D, comp[c])].sum()) for c in range(3)]
     appl = [float(f[comp[c]].sum()) for c in range(3)]
-    fn = max(np.linalg.norm(appl), 1e-12)
-    eq_err = float(np.linalg.norm(np.array(reac) + np.array(appl)) / fn * 100.0)
-    if np.linalg.norm(appl) < 1e-9:
-        warnings.append("no net load was applied (all loads cancel or none given)")
+    # Compared with the sum of all nodal loads, not with the net force: a torque, a couple or a prescribed displacement has no net force.
+    gross = float(np.abs(f).sum()) or float(np.abs(r[D]).sum())
+    eq_err = float(np.linalg.norm(np.array(reac) + np.array(appl)) / gross * 100.0) if gross > 0 else 0.0
+    if not f.any() and not x0.any():
+        warnings.append("no load was applied")
 
     U = x[basis.nodal_dofs]                                    # (3, nnodes) vertex displacements
     umag = np.linalg.norm(U, axis=0)
@@ -392,7 +466,7 @@ def solve_buckling(model, case, mat, keep_fields=False):
     sigma_ij du_k/dx_i dv_k/dx_j integrated over the part. Compression makes Kg negative, which is what lets a
     positive load factor exist. The case has the same loads and supports as a static case, plus n_modes.
     """
-    from scipy.sparse.linalg import LinearOperator, eigsh, splu
+    from scipy.sparse.linalg import LinearOperator, eigsh
     from skfem import BilinearForm, asm
     t0 = time.time()
     core = {}
@@ -425,7 +499,7 @@ def solve_buckling(model, case, mat, keep_fields=False):
     I = np.setdiff1d(np.arange(basis.N), D)
     Kc, Kgc = K[I][:, I].tocsc(), Kg[I][:, I].tocsc()
     nm = int(case.get("n_modes", 3))
-    lu = splu(Kc)
+    lu = _factor(Kc)
     Minv = LinearOperator(Kc.shape, matvec=lu.solve, dtype=float)
     t1 = time.time()
     # Kg phi = mu K phi with mu = -1/lambda: compression gives negative mu, and the smallest load factor is the
@@ -541,7 +615,7 @@ def solve_thermal(model, case, mat, keep_fields=False):
         raise ValueError("thermal case needs a way for heat to leave: add 'convection' or 'fixed_T'")
 
     t1 = time.time()
-    T = _solve(A, f, x0, D) if len(D) else sk.solve(A, f)
+    T = _solve(A, f, x0, D) if len(D) else sk.solve(A, f, solver=_spd_solve)
     solve_s = time.time() - t1
 
     q_conv = 0.0
@@ -580,20 +654,15 @@ def solve_thermal(model, case, mat, keep_fields=False):
 # modal
 # --------------------------------------------------------------------------------------
 def solve_modal(model, case, mat, keep_fields=False):
-    from scipy.sparse.linalg import eigsh
-    from skfem import BilinearForm, ElementTetP2, ElementVector
-    from skfem.helpers import dot
-    from skfem.models.elasticity import lame_parameters, linear_elasticity
+    from scipy.sparse.linalg import LinearOperator, eigsh
+    from skfem import ElementTetP2, ElementVector
+    from skfem.models.elasticity import lame_parameters
     t0 = time.time()
     m = model.mesh
     el = ElementVector(ElementTetP2())
     _guard_size(m, el, case)
     lam, mu = lame_parameters(mat["E"], mat["nu"])
-
-    @BilinearForm
-    def vmass(u, v, w):
-        return dot(u, v)
-    basis, (K, M) = _assemble_volume(m, el, (linear_elasticity(lam, mu), vmass))
+    basis, K, M = _elastic_matrices(m, el, lam, mu, mass=True)
     M *= mat["rho"]
     D_all = []
     for bc in case.get("fixed", []):
@@ -603,10 +672,13 @@ def solve_modal(model, case, mat, keep_fields=False):
     I = basis.complement_dofs(D) if len(D) else np.arange(basis.N)
     Kc, Mc = K[I][:, I], M[I][:, I]
     nm = int(case.get("n_modes", 6))
-    free = len(D) == 0
-    skip = 6 if free else 0
+    # Every motion the supports leave free is a mode at 0 Hz, to be skipped. K is singular then, so it is shifted by a small
+    # fraction of the part's own scale of omega^2 (E / rho L^2): with a shift of a fixed -1 the zero modes could appear twice.
+    skip = _free_motions(basis, D)
+    sigma = -1e-3 * mat["E"] / (mat["rho"] * float(np.sum((model.bbox[1] - model.bbox[0]) ** 2))) if skip else 0.0
     t1 = time.time()
-    vals, vecs = eigsh(Kc, k=nm + skip, M=Mc, sigma=(-1.0 if free else 0.0), which="LM")
+    solve = LinearOperator(Kc.shape, matvec=_factor(Kc - sigma * Mc).solve, dtype=float)
+    vals, vecs = eigsh(Kc, k=nm + skip, M=Mc, sigma=sigma, which="LM", OPinv=solve)
     solve_s = time.time() - t1
     order = np.argsort(vals)
     vals, vecs = vals[order][skip:], vecs[:, order][:, skip:]

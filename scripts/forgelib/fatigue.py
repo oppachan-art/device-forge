@@ -40,6 +40,9 @@ def _refusal(mat, sa, sm):
 
 
 def check(smax, smin, material, ka=None, kb=1.0, kc=1.0, kt=1.0, q=0.8, ke=1.0):
+    for name, value in (("smax", smax), ("smin", smin), ("kt", kt), ("q", q), ("ka", ka), ("kb", kb), ("kc", kc), ("ke", ke)):
+        if value is not None and not math.isfinite(value):
+            raise ValueError("%s must be a finite number, got %r" % (name, value))
     if smax < smin:
         raise ValueError("smax (%g MPa) is below smin (%g MPa): give the largest stress of the cycle as smax"
                          % (smax, smin))

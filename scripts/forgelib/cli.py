@@ -6,13 +6,13 @@ import os
 import sys
 
 
-def _params(args):
+def key_values(items):
+    """--set k=v ... as a dict; a value is read as JSON when it can be, else kept as text."""
     p = {}
-    if getattr(args, "params", None):
-        with open(args.params) as f:
-            p.update(json.load(f))
-    for kv in getattr(args, "set", None) or []:
-        k, v = kv.split("=", 1)
+    for kv in items or []:
+        k, separator, v = kv.partition("=")
+        if not separator or not k:
+            raise ValueError("--set must look like t=4, got %r" % kv)
         try:
             p[k] = json.loads(v)
         except ValueError:
@@ -20,7 +20,35 @@ def _params(args):
     return p
 
 
+def _params(args):
+    p = {}
+    if args.params:
+        with open(args.params) as f:
+            p.update(json.load(f))
+    p.update(key_values(args.set))
+    return p
+
+
 def main(argv=None):
+    """Run one command. A bad input ends in one line and exit status 2; DEVICE_FORGE_DEBUG=1 shows the traceback instead."""
+    try:
+        return _run(argv)
+    except ModuleNotFoundError as error:
+        if os.environ.get("DEVICE_FORGE_DEBUG") or (error.name or "").startswith("forgelib"):
+            raise
+        print("error: %s is not installed for this Python. Run the command through scripts/setup_runtime.py instead of "
+              "scripts/forge.py: it sets up the tools and uses them" % error.name, file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError, RuntimeError) as error:
+        if os.environ.get("DEVICE_FORGE_DEBUG"):
+            raise
+        text = "missing key %s" % error if isinstance(error, KeyError) and " " not in str(error) else (
+            error.args[0] if isinstance(error, KeyError) else error)
+        print("error: %s" % text, file=sys.stderr)
+        return 2
+
+
+def _run(argv=None):
     ap = argparse.ArgumentParser(
         prog="forge", description="Build, simulate and document a hardware design.",
         epilog="For the model, schematic and PDF walkthrough, see examples/sensor_arm and the README.",
@@ -141,7 +169,9 @@ def main(argv=None):
             cfg = json.load(f)
         if args.jobs:
             cfg.setdefault("budget", {})["jobs"] = args.jobs
+        from . import cad
         design = os.path.abspath(args.design)
+        optimize.check_config(cfg, cad.default_params(cad.load_design(design)))
         best, rows, sens = optimize.optimize(design, cfg, args.out)
         print("\n=== best design ===")
         print("params:", json.dumps(best["params"]))

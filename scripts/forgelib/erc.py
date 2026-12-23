@@ -6,18 +6,11 @@ a part's true pinout: pin tables must come from datasheets, and unverified parts
 """
 import re
 
-from .calc import parse_value
+from .calc import capacitance
 from .netlist import pin_net_map
 
 BIAS_PIN = re.compile(r"^(N?RESET|N?RST|EN|CHIP_PU|BOOT\d*|GPIO0|IO0|MCLR)$", re.I)
 I2C_NET = re.compile(r"(^|_)(SDA|SCL)\d*$", re.I)
-
-
-def _cap_value(p):
-    try:
-        return parse_value(p["value"])
-    except Exception:  # noqa: BLE001
-        return None
 
 
 def run(nl):
@@ -91,7 +84,7 @@ def run(nl):
             continue
         for pin in pins:
             ref = pin.partition(".")[0]
-            sup = parts[ref].get("supply")
+            sup = parts.get(ref, {}).get("supply")                  # a pin of a missing part is E01's finding
             if ptype(pin) == "pwr_in" and sup and (ref, net) not in done:
                 done.add((ref, net))
                 if r["vmax"] > sup[1] + 1e-9:
@@ -113,7 +106,7 @@ def run(nl):
     caps = []
     for ref, p in parts.items():
         if p.get("kind") == "cap":
-            v = _cap_value(p)
+            v = capacitance(p.get("value"))
             n1, n2 = pn.get(ref + ".1"), pn.get(ref + ".2")
             if v and n1 and n2:
                 caps.append((ref, v, n1, n2))

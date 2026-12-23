@@ -69,10 +69,8 @@ class _Problem:
             gnd = [num for num, n in nets.items() if n in ground]
             if len(sup) != 1 or len(gnd) != 1:
                 continue
-            try:
-                small = calc.parse_value(p["value"]) <= 220e-9
-            except Exception:
-                small = False
+            farads = calc.capacitance(p.get("value"))
+            small = farads is not None and farads <= 220e-9
             caps.setdefault(nets[sup[0]], []).append((self.idx[ref], sup[0], small))
         for net, clist in caps.items():
             groups = []

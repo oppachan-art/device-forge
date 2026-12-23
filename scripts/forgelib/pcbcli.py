@@ -27,11 +27,41 @@ def _hole(s):
 
 
 def _overrides(items):
+    known = pcbmod.RULES["default"]
     out = {}
     for kv in items or []:
-        k, v = kv.split("=", 1)
-        out[k] = float(v)
+        k, _, v = kv.partition("=")
+        if k not in known:
+            raise SystemExit("--set: no rule named %r. Rules: %s" % (k, ", ".join(sorted(known))))
+        try:
+            out[k] = float(v)
+        except ValueError:
+            raise SystemExit("--set must look like clearance=0.15 (millimetres), got %r" % kv)
     return out
+
+
+def _hints(b, a):
+    """Apply --lock REF=x,y,rot and --edge REF=side to a board; a typo stops here instead of being ignored."""
+    def part(option, item):
+        ref, _, value = item.partition("=")
+        if ref not in b.nl["parts"]:
+            raise SystemExit("%s: there is no part %r. Parts: %s" % (option, ref, ", ".join(b.refs())))
+        return ref, value
+
+    for item in a.lock or []:
+        ref, value = part("--lock", item)
+        try:
+            x, y, rot = (float(t) for t in value.split(","))
+        except ValueError:
+            raise SystemExit("--lock must look like J1=4,20,0 (x and y in mm, rotation in degrees), got %r" % item)
+        if rot % 90:
+            raise SystemExit("--lock: parts are placed at 0, 90, 180 or 270 degrees, got %g for %s" % (rot, ref))
+        b.set_place(ref, x, y, int(rot), locked=True)
+    for item in a.edge or []:
+        ref, side = part("--edge", item)
+        if side not in ("left", "right", "top", "bottom", "any"):
+            raise SystemExit("--edge must be left, right, top, bottom or any, got %r" % item)
+        b.d["hints"].setdefault(ref, {})["edge"] = side
 
 
 def _say(msg):
@@ -224,13 +254,7 @@ def cmd_footprints(a):
 def cmd_place(a):
     from . import place
     b = pcbmod.load(a.board)
-    for item in a.lock or []:
-        ref, _, v = item.partition("=")
-        x, y, rot = (float(t) for t in v.split(","))
-        b.set_place(ref, x, y, int(rot), locked=True)
-    for item in a.edge or []:
-        ref, _, side = item.partition("=")
-        b.d["hints"].setdefault(ref, {})["edge"] = side
+    _hints(b, a)
     rep = place.place(b, restarts=a.restarts, seed=a.seed, iters_per_part=a.iters, log=_say)
     b.save(a.out or a.board)
     c = rep["cost"]
@@ -339,13 +363,7 @@ def _place_and_route(a, nl, w, h, name, customs, grid):
         b = pcbmod.new_board(nl, w, h, corner_r=a.corner_r, holes=[_hole(x) for x in (a.hole or [])], rules=a.rules,
                              rule_overrides=_overrides(a.set), pour=not a.no_pour, name=name)
         b.d["custom_footprints"].update(customs)
-        for item in a.lock or []:
-            ref, _, v = item.partition("=")
-            x, y, rot = (float(t) for t in v.split(","))
-            b.set_place(ref, x, y, int(rot), locked=True)
-        for item in a.edge or []:
-            ref, _, side = item.partition("=")
-            b.d["hints"].setdefault(ref, {})["edge"] = side
+        _hints(b, a)
         _say("placement attempt %d (seed %d, routing grid %g mm)" % (attempt + 1, seed, grid))
         prep = place.place(b, restarts=a.restarts, seed=seed, iters_per_part=a.iters, log=lambda s: None)
         if attempt == 0 and grid == a.grid:

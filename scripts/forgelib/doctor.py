@@ -23,6 +23,8 @@ NEEDED_FOR = {
     "meshio": "VTU export (optional)", "rtree": "wall measurements in learn study",
     "markdown_it": "engineering reports", "PIL": "report figures",
 }
+# Capabilities of external programs that setup does not install (CalculiX, KiCad): reported, never required.
+OPTIONAL = ("nonlinear_impact", "kicad_check")
 FORGE_HOME = os.path.expanduser("~/.forge")
 
 
