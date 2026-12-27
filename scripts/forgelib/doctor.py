@@ -23,8 +23,8 @@ NEEDED_FOR = {
     "meshio": "VTU export (optional)", "rtree": "wall measurements in learn study",
     "markdown_it": "engineering reports", "PIL": "report figures",
 }
-# Capabilities of external programs that setup does not install (CalculiX, KiCad): reported, never required.
-OPTIONAL = ("nonlinear_impact", "kicad_check")
+# Capabilities of external programs that setup does not install (CalculiX, KiCad, OpenFOAM): reported, never required.
+OPTIONAL = ("nonlinear_impact", "kicad_check", "flow")
 FORGE_HOME = os.path.expanduser("~/.forge")
 
 
@@ -159,6 +159,14 @@ def run(install=False, as_json=False):
         kicad_where = None
     report["kicad"] = kicad_where
     cap["kicad_check"] = kicad_where is not None
+    openfoam = None
+    try:
+        from . import cfd                              # needs numpy, which is reported above when it is missing
+        openfoam = cfd.find_openfoam()[1]
+    except (ImportError, OSError, RuntimeError, subprocess.TimeoutExpired):
+        pass
+    report["openfoam"] = openfoam
+    cap["flow"] = bool(openfoam) and cap["cad"]
     report["capabilities"] = cap
     if as_json:
         print(json.dumps(report, indent=2))
@@ -170,5 +178,6 @@ def run(install=False, as_json=False):
         print("  %-10s %-4s %s" % ("ngspice", "ok" if ng else "MISSING", ng or report.get("ngspice_install_error", "run with --install, or use analytic calcs in forge calc")))
         print("  %-10s %-4s %s" % ("calculix", "ok" if ccx else "MISSING", ccx or "optional, for nonlinear and impact cases: apt-get install calculix-ccx"))
         print("  %-10s %-4s %s" % ("kicad", "ok" if kicad_where else "MISSING", kicad_where or "optional, lets kicad-check have KiCad check a board: sudo bash scripts/tools/install_kicad.sh"))
+        print("  %-10s %-4s %s" % ("openfoam", "ok" if openfoam else "MISSING", openfoam or "optional, for the flow command: apt-get install openfoam"))
         print("capabilities: " + ", ".join("%s=%s" % (k, "yes" if v else "NO") for k, v in cap.items()))
     return cap

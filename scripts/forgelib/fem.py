@@ -8,6 +8,8 @@ import time
 import numpy as np
 
 from . import materials as _materials
+from . import regions
+from .regions import normal_vector as _normal_vector  # noqa: F401  (imported from here by tests and callers)
 
 G_MM_S2 = 9806.65        # 1 g in mm/s^2
 _MAX_ASSEMBLY_TRIPLETS = 3_600_000
@@ -21,24 +23,6 @@ def _sk():
 # --------------------------------------------------------------------------------------
 # Model = mesh + geometry helpers for picking boundary regions
 # --------------------------------------------------------------------------------------
-_AXIS_VECTORS = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
-
-
-def _normal_vector(spec):
-    """A region 'normal' is a 3-vector such as [0, 0, 1], or an axis shorthand such as "+z" or "-x"."""
-    if isinstance(spec, str):
-        text = spec.strip().lower()
-        sign = -1.0 if text.startswith("-") else 1.0
-        axis = text.lstrip("+-")
-        if axis not in _AXIS_VECTORS:
-            raise ValueError('region normal %r: use a 3-vector such as [0, 0, 1] or an axis such as "+z" or "-x"' % (spec,))
-        return sign * np.array(_AXIS_VECTORS[axis])
-    vec = np.array(spec, float)
-    if vec.shape != (3,) or not np.linalg.norm(vec) > 0:
-        raise ValueError("region normal %r: need a non-zero 3-vector such as [0, 0, 1]" % (spec,))
-    return vec
-
-
 class Model:
     def __init__(self, nodes, tets, geom_tol=1e-6, info=None):
         sk = _sk()
@@ -68,38 +52,7 @@ class Model:
     # ---- region selection -------------------------------------------------------------
     def _mask(self, pts, region, normals=None):
         """pts: (3 coords, k points, n items); an item matches when ALL its points match."""
-        n = pts.shape[2]
-        if region is None or region == "all":
-            return np.ones(n, bool)
-        if not isinstance(region, dict):
-            raise TypeError("region must be a dict, 'all' or None, got %r" % (region,))
-        tol = self.tol + float(region.get("tol", 0.0))
-        m = np.ones(n, bool)
-        if "box" in region:
-            lo, hi = region["box"]
-            for ax in range(3):
-                m &= np.all((pts[ax] >= lo[ax] - tol) & (pts[ax] <= hi[ax] + tol), axis=0)
-        if "plane" in region:
-            pl = region["plane"]
-            ax = "xyz".index(pl["axis"])
-            m &= np.all(np.abs(pts[ax] - float(pl["at"])) <= tol, axis=0)
-        if "cyl" in region:
-            c = region["cyl"]
-            ax = "xyz".index(c.get("axis", "z"))
-            o = [i for i in range(3) if i != ax]
-            r = np.hypot(pts[o[0]] - c["center"][0], pts[o[1]] - c["center"][1])
-            m &= np.all(r <= c["r"] + tol, axis=0)
-            if "r_min" in c:
-                m &= np.all(r >= c["r_min"] - tol, axis=0)
-            if "range" in c:
-                m &= np.all((pts[ax] >= c["range"][0] - tol) & (pts[ax] <= c["range"][1] + tol), axis=0)
-        if "normal" in region and normals is not None:
-            nv = _normal_vector(region["normal"])
-            nv = nv / np.linalg.norm(nv)
-            m &= (nv @ normals) >= np.cos(np.radians(region.get("angle", 25.0)))
-        for sub in region.get("not", []):
-            m &= ~self._mask(pts, sub, normals)
-        return m
+        return regions.mask(pts, region, normals, self.tol)
 
     def facet_ids(self, region, what="region"):
         mask = self._mask(self.bF, region, self.fnormal)

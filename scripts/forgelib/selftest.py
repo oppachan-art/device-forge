@@ -107,6 +107,36 @@ def _kicad(rows):
          % (result["kicad_version"], result["drc"]["n_errors"], result["drc"]["n_unconnected"], matched, len(result["footprints"])))
 
 
+def _flow(rows):
+    """OpenFOAM meshes and solves a short laminar tube; past the entrance its pressure gradient is Hagen-Poiseuille's."""
+    import math
+    import os
+    import tempfile
+    from . import cfd
+    name = "flow: laminar tube in OpenFOAM"
+    try:
+        env = cfd.find_openfoam()[0]
+    except cfd.OpenFOAMMissing:
+        _row(rows, name, True, "SKIPPED: OpenFOAM not installed (optional; apt-get install openfoam)")
+        return
+    case = {"inlet": {"normal": "-x"}, "outlet": {"normal": "+x"}, "velocity_m_s": 0.005, "cells_across": 8,
+            "taps": [{"axis": "x", "at": 35}, {"axis": "x", "at": 55}]}
+    with tempfile.TemporaryDirectory() as temp:
+        design = os.path.join(temp, "design.py")
+        with open(design, "w") as f:
+            f.write("import cadquery as cq\n\ndef build(p):\n    return cq.Workplane('YZ').circle(5).extrude(60)\n\n"
+                    "def flow_cases(p):\n    return {'tube': %r}\n" % case)
+        try:
+            r = cfd.run(design, {}, os.path.join(temp, "out"), env=env)["cases"]["tube"]
+        except (cfd.FlowError, ValueError, OSError) as error:
+            _row(rows, name, False, str(error)[:200])
+            return
+    got = r["taps_pa"][0] - r["taps_pa"][1]
+    exact = 32.0 * 1.002e-3 * 0.005 * 0.020 / 0.010 ** 2                      # water at 20 C, d = 10 mm, over 20 mm
+    _row(rows, name, r["converged"] and abs(got / exact - 1.0) < 0.02,
+         "%.5f Pa between x = 35 and 55 mm vs Hagen-Poiseuille %.5f Pa, %d cells" % (got, exact, r["cells"]))
+
+
 def run():
     import cadquery as cq
     from . import fem, materials, meshing
@@ -221,6 +251,7 @@ def run():
     _impedance(rows)
     _fluid(rows)
     _kicad(rows)
+    _flow(rows)
     _printcheck(rows)
     _learn(rows)
 

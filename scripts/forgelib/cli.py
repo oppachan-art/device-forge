@@ -87,6 +87,7 @@ def _run(argv=None):
     s.add_argument("--out", required=True)
     s.add_argument("--jobs", type=int, help="parallel evaluations (default from config, else 2)")
 
+    sub.add_parser("flow", help="flow through a shape with OpenFOAM: pressure drop, flow split, velocity picture")
     sub.add_parser("calc", help="electronics hand calculations: led divider i2c ldo trace battery rc decoupling")
 
     s = sub.add_parser("erc", help="electrical rule check of a netlist.json")
@@ -130,7 +131,7 @@ def _run(argv=None):
 
     argv = sys.argv[1:] if argv is None else argv
     # These tools own their parsers, including help and options before positional arguments.
-    delegated = {"calc": "calc", "fatigue": "fatigue", "learn": "learn", "kicad-check": "kicadcheck", "limits": "limits", "pcb": "pcbcli", "spice": "spice", "validate": "validate"}
+    delegated = {"calc": "calc", "fatigue": "fatigue", "flow": "cfd", "learn": "learn", "kicad-check": "kicadcheck", "limits": "limits", "pcb": "pcbcli", "spice": "spice", "validate": "validate"}
     if argv and argv[0] in delegated:
         tool = import_module("." + delegated[argv[0]], __package__)
         return tool.main(argv[1:])

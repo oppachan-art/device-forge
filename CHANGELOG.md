@@ -4,6 +4,7 @@ All notable changes are listed here, newest first. The version is in `VERSION`.
 
 ## Unreleased
 
+- Add `forge.py flow`, which meshes the space a fluid fills with OpenFOAM's snappyHexMesh and solves steady, incompressible flow with simpleFoam (laminar below Re 2300, k-omega SST above): static pressure drop, pressure on chosen cross-sections, each outlet's share, largest speed and a picture of a slice. Inlets and outlets are picked with the same region selectors as FEM loads. Checked against Hagen-Poiseuille (0.03% on the developed part of a laminar pipe), the Colebrook equation (within 8% across four meshes of a turbulent pipe) and a symmetric tee (50/50). OpenFOAM is optional and not installed by setup; `doctor` reports it and `selftest` runs one check.
 - Fix first-time setup: `setup_runtime.py` stopped with “Toolchain verification failed” unless KiCad and CalculiX were installed, although both are optional. That also broke the chat installer.
 - Refuse a static or buckling case whose supports leave the part free to move. It used to pass with a displacement of billions of millimetres and a healthy-looking safety factor. The message says how many of the six rigid-body motions are free.
 - Fix vibration modes of a free part, which could include a false mode near 0 Hz, miss one of a pair and be several percent off. A partly held part now skips the motions its supports leave free. Checked against the torsion and stretching frequencies of a free bar.

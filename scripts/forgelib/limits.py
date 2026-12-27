@@ -114,7 +114,8 @@ def mechanical(res):
                       "large deflection or a rigid contact plane."))
     if kinds & {"thermal"}:
         out.append(_f("NOTE", "L15", "fluid flow",
-                      "thermal cases use the convection coefficient you gave, not a flow simulation."))
+                      "thermal cases use the convection coefficient you gave, not a flow simulation: `forge.py calc convection` "
+                      "estimates it, and `forge.py flow` (pressure drop and flow split through a channel) does not carry heat."))
     for name, c in cases.items():
         if c.get("type") == "static":
             sf = (c.get("metrics") or {}).get("sf_p99")

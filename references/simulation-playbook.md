@@ -4,7 +4,7 @@ Read this before writing `cases(p)` in `design.py`. It documents exactly what th
 
 ## Contents
 1. Which analysis answers which question
-2. Case format (static, thermal, modal, buckling, nonlinear, impact) and the fatigue check
+2. Case format (static, thermal, modal, buckling, nonlinear, impact), the fatigue check and flow cases
 3. Region selectors
 4. Metrics you can constrain
 5. Choosing loads and safety factors
@@ -26,7 +26,8 @@ Read this before writing `cases(p)` in `design.py`. It documents exactly what th
 | Does it yield? How far does it bend when the deflection is large? What does a rigid stop or platen do to the load path? | `nonlinear` (needs CalculiX) | Large displacements, J2 plasticity for metals, frictionless contact with rigid planes. |
 | How hard does it hit when dropped on a rigid floor? | `impact` (needs CalculiX) | Force against time, peak deceleration, rebound, stress envelope. |
 | Will it survive a load that repeats N times? | `forge.py fatigue` (a command, not a case) | Endurance strength, Goodman safety factor and finite life from the stress of one cycle. Metals only, a smooth part: a screening check. |
-| Part-to-part contact, friction, snap-fit, creep, fracture, fluid flow | not available | Use a hand calculation or a physical test and say so in the report. A static equivalent (mass x deceleration) is a screening check only. |
+| What pressure does a channel or manifold cost, and does the flow split evenly? | `forge.py flow` (needs OpenFOAM; a command of its own) | Steady, incompressible flow through a closed shape. No heat carried by the flow, no flow around objects. |
+| Part-to-part contact, friction, snap-fit, creep, fracture, flow around objects, heat carried by a flow | not available | Use a hand calculation or a physical test and say so in the report. A static equivalent (mass x deceleration) is a screening check only. |
 
 ## 2. Case format
 
@@ -123,6 +124,35 @@ Method (Shigley, ch. 6): Se = ka kb kc ke Se' / kf. Se' is 0.5 of the tensile st
 
 What it does not do: plastics are refused (the life of a printed or moulded part depends on the process, layer direction, frequency and environment, so the answer is to fatigue-test the part), welds, corrosion, temperature, residual stress and variable-amplitude loading (Miner's rule) are not included, and a peak above yield gets a warning because the S-N line no longer applies. It is a screening check of a smooth, well made metal part: when the safety factor is under about 2, or the part is safety critical, test it. Tested against hand calculations of the textbook formulas.
 
+### Flow (needs OpenFOAM)
+
+Flow through a closed shape, such as a water block, a duct or a manifold, is a command of its own, not part of `eval`:
+
+```bash
+python3 <skill>/scripts/forge.py flow design.py --out run/flow        # every case; --case NAME, --cells N, --set k=v
+```
+
+```python
+def build_fluid(p):                 # the space the fluid fills; leave it out when build(p) already is that space
+    return cq.Workplane("YZ").circle(p["d"] / 2).extrude(p["length"])
+
+def flow_cases(p):
+    return {"main": {"inlet": {"plane": {"axis": "x", "at": 0}},
+                     "outlet": {"plane": {"axis": "x", "at": p["length"]}},
+                     "flow_ml_min": 500,                        # or "velocity_m_s": mean speed at the inlet
+                     "fluid": "water", "temp_c": 20,            # or "air"
+                     "taps": [{"axis": "x", "at": 40}]}}        # optional: mean pressure on these cross-sections
+```
+
+- `design.py` still needs `build(p)`: the part itself (a block with channels, say) or, for a pipe or duct, the space inside it.
+- `inlet` and `outlet` are region selectors (section 3) that pick whole faces. Several outlets: `"outlet": {"left": {...}, "right": {...}}`, and the result gives each one's share of the flow. The outlets are held at zero pressure.
+- Optional keys: `cells_across` (cells across the inlet, default 12) or `cell_mm`, `turbulence` (`auto`: laminar below Re 2300 at the inlet, k-omega SST above; or `laminar`, `kOmegaSST`), `refine_walls` (levels of finer cells at the walls, 0 to 4), `slice` (the cross-section in the picture, e.g. `{"axis": "z", "at": 0}`), `max_iterations` (default 2000).
+- Results, in `flow.json` and `flow_<case>.png`: static pressure drop, pressure on the taps, flow split, largest speed, Reynolds number, cell count. Exit status 1 when a case does not converge, loses mass, or its mesh does not fill the shape; 2 when it cannot run. Each case keeps its OpenFOAM folder and logs.
+- Accuracy, checked against handbook formulas: a developed laminar pipe within 0.2% (Hagen-Poiseuille); a developed turbulent smooth pipe within 8% across four meshes (Colebrook), so expect about 10% and compare two meshes (`--cells 10` and `--cells 16`). Do not rank two designs on a difference smaller than that without a finer mesh.
+- The drop is static pressure: where the inlet and outlet differ in size it includes the change of dynamic pressure, rho (v_out^2 - v_in^2) / 2. The inlet speed is uniform, so a short pipe also includes the entrance loss: use taps for the developed gradient. A tap averages everything its plane cuts, so do not place one across two passages at different pressures (a U-turn).
+- Re is taken at the inlet. When a later passage is much narrower (an orifice, a nozzle), set `turbulence` yourself.
+- Not solved: heat carried by the flow, flow around an object, free surfaces, two phases, compressibility (air above about 70 m/s), unsteady flow such as vortex shedding (it will not converge), rough walls.
+
 ## 3. Region selectors
 
 A region picks boundary faces whose vertices ALL lie inside it, so a region that is slightly too small picks nothing (and raises an error rather than being ignored).
@@ -217,7 +247,7 @@ python3 <skill>/scripts/forge.py calc enclosure width_mm=100 depth_mm=60 height_
 - `convection`: `vertical`, `horizontal_up` and `horizontal_down` (natural), `plate` and `pipe` (forced). Its `h_w_m2k` is the convection part of `h_Wm2K` in a thermal case: add radiation, about 5 W/m2K for painted or plastic surfaces in still air.
 - `enclosure`: natural convection and radiation from every face of a sealed box, solved for the temperature of its skin. The air and parts inside run hotter.
 
-Property values come from tables computed with CoolProp. Natural convection correlations scatter by about 20% and forced ones by about 10%, and they assume clean, simple shapes: flow around a heat sink, through a manifold or driven by a fan inside a box needs a CFD run or a test.
+Property values come from tables computed with CoolProp. Natural convection correlations scatter by about 20% and forced ones by about 10%, and they assume clean, simple shapes: for flow through a manifold or channel run `forge.py flow` (section 2); flow around a heat sink or driven by a fan inside a box needs another CFD run or a test.
 
 ## 9. Thin-walled housings and symmetry
 
