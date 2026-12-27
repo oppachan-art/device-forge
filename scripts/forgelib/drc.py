@@ -139,8 +139,9 @@ def run(b):
     per_layer, copper_trees = {}, {}
     for layer in ("top", "bottom"):
         items = b.copper(layer)
-        if pour is not None:
-            items = items + [{"poly": pour, "net": pour_net, "kind": "pour"}] if layer == b.d["pour"].get("layer", "bottom") else items
+        if pour is not None and layer == b.d["pour"].get("layer", "bottom"):
+            # one item per piece: pieces that do not touch each other must not count as connected
+            items = items + [{"poly": piece, "net": pour_net, "kind": "pour"} for piece in getattr(pour, "geoms", [pour])]
         per_layer[layer] = items
         keys = []
         for it in items:
