@@ -211,6 +211,8 @@ def cmd_footprints(a):
     if a.library:
         return _list_library(a.grep)
     if not a.netlist:
+        if a.sheet or a.svg_dir or a.json:
+            raise SystemExit("--sheet, --svg-dir and --json need a netlist.json: forge.py pcb footprints netlist.json --sheet footprints.html")
         _say("Built in: " + ", ".join(footprints.available()))
         _say("The short names are GENERATED from standard dimensions and compared with KiCad's library; the KiCad names are KiCad's own pads. "
              "Neither is a manufacturer drawing: check each package against the part's datasheet.")
@@ -227,9 +229,10 @@ def cmd_footprints(a):
         if name in miss:
             continue
         fp = b.fp(ref)
-        r = rows.setdefault(name, {"footprint": name, "refs": [], "pads": len(fp.pads), "kicad_id": fp.kicad, "source": fp.check_text(),
+        r = rows.setdefault(name, {"fp": fp, "parts": [], "footprint": name, "refs": [], "pads": len(fp.pads), "kicad_id": fp.kicad, "source": fp.check_text(),
                                    "diff": "" if fp.xcheck is None else fp.xcheck["max_pad_diff_mm"], "check": fp.differs()})
         r["refs"].append(ref)
+        r["parts"].append((ref, nl["parts"][ref]))
     _say("%d package(s) with a land pattern:" % len(rows))
     for r in rows.values():
         _say("  %-34s %-18s %2d pads  KiCad: %s" % (r["footprint"], ",".join(r["refs"]), r["pads"], r["kicad_id"]))
@@ -238,6 +241,8 @@ def cmd_footprints(a):
         _say(line)
     if miss:
         _report_missing(miss)
+    if a.sheet or a.svg_dir or a.json:
+        _footprint_sheets(a, nl, rows, miss)
     if a.out:
         import csv
         with open(a.out, "w", newline="") as f:
@@ -249,6 +254,30 @@ def cmd_footprints(a):
                 wr.writerow([n, " ".join(refs), "", "", "MISSING: supply with --footprints", "", ""])
         _say("wrote " + a.out + " (fill the last column as you check each package against its datasheet)")
     return 1 if miss else 0
+
+
+def _footprint_sheets(a, nl, rows, miss):
+    """--sheet / --svg-dir / --json of `pcb footprints`: the review sheet and the measured dimensions (see forgelib/fpsheet.py)."""
+    from . import fpsheet
+    pk = fpsheet.package_list(rows)
+    if a.sheet:
+        _write(a.sheet, fpsheet.page(nl.get("name", "board"), pk, miss))
+        _say("wrote %s: %d package(s), one card each. Print it, compare each value with the datasheet land pattern, tick and sign." % (a.sheet, len(pk)))
+    if a.svg_dir:
+        import re
+        os.makedirs(a.svg_dir, exist_ok=True)
+        for p in pk:
+            _write(os.path.join(a.svg_dir, re.sub(r"[^A-Za-z0-9_.-]", "_", p["name"]) + ".svg"), fpsheet.svg(p["fp"], p["measured"], xmlns=True) + "\n")
+        _say("wrote %d SVG drawing(s) in %s" % (len(pk), a.svg_dir))
+    if a.json:
+        _write(a.json, json.dumps(fpsheet.as_json(pk), indent=1) + "\n")
+        _say("wrote %s (measured dimensions per package, mm)" % a.json)
+
+
+def _write(path, text):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 def cmd_place(a):
@@ -505,6 +534,9 @@ def main(argv):
     s.add_argument("--library", action="store_true", help="list the bundled KiCad library footprints")
     s.add_argument("--grep", metavar="TEXT", help="with --library: only names containing TEXT (e.g. QFN, JST, 0603)")
     s.add_argument("--out", help="write the verification list as csv")
+    s.add_argument("--sheet", metavar="FILE.html", help="printable review sheet: each package's pads drawn to scale with measured dimensions and blank datasheet boxes to tick")
+    s.add_argument("--svg-dir", metavar="DIR", help="one SVG drawing per package (the sheet's drawings)")
+    s.add_argument("--json", metavar="FILE.json", help="the measured dimensions of each package")
     s.set_defaults(fn=cmd_footprints)
 
     s = sub.add_parser("auto", help="netlist -> placed, routed, checked, exported board in one go")

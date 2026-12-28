@@ -67,7 +67,7 @@ def electrical(nl):
     if pk:
         out.append(_f("NOTE", "L06", "footprints",
                       "%d package(s) used: %s. Footprints come from standard dimensions or a 2020 KiCad snapshot: tick each "
-                      "against its datasheet land pattern, then open the board in KiCad and run the fabricator's check."
+                      "against its datasheet land pattern (`pcb footprints --sheet` prints the checking sheet), then open the board in KiCad and run the fabricator's check."
                       % (len(pk), ", ".join(pk))))
     out.append(_f("NOTE", "L07", "board layout", "two copper layers only, top-side parts only."))
     return out
