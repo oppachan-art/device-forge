@@ -156,7 +156,9 @@ def from_text(text):
         out.append(_f("NOTE", "L21", "fatigue",
                       "the brief mentions a repeating load. A static simulation does not show fatigue: take the largest and "
                       "smallest stress of one cycle from a probe and run `forge.py fatigue` (metals only; plastics need a test "
-                      "of the part), and count the cycles the device will really see."))
+                      "of the part), and count the cycles the device will really see. For a load that varies, give a "
+                      "stress history or block spectrum (`--history`, `--blocks`): rainflow counting and Miner's rule, "
+                      "which scatter by a factor of 2 to 10."))
     return out
 
 

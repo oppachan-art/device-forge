@@ -218,6 +218,16 @@ def run():
     fr = fatigue.check(100, -100, "Steel-S235", ka=1, kb=1)
     _row(rows, "fatigue: Goodman safety factor", abs(fr["sf_goodman"] - 1.8) < 1e-9 and fr["life_cycles"] is None,
          "check %.3f vs hand calculation Se/Sa = 180/100 = 1.800, unlimited life" % fr["sf_goodman"])
+    rf = fatigue.rainflow([-2, 1, -3, 5, -1, 3, -4, 4, -2])
+    counted = {}
+    for rng, _, cnt in rf:
+        counted[rng] = counted.get(rng, 0.0) + cnt
+    mr = fatigue.miner([(500.0, 0.0, 1.0)], "Steel-S235", ka=1, kb=1)
+    n_hand = 10.0 ** (3.0 + (math.log10(250.0) - math.log10(324.0)) / (math.log10(180.0 / 324.0) / 3.0))
+    _row(rows, "fatigue: rainflow and Miner damage",
+         counted == {3: 0.5, 4: 1.5, 6: 0.5, 8: 1.0, 9: 0.5} and abs(mr["life_repeats"] / n_hand - 1.0) < 1e-9,
+         "ASTM E1049 example cycles match the published list; one 250 MPa reversed cycle: %.4g repeats vs "
+         "S-N line by hand %.4g" % (mr["life_repeats"], n_hand))
 
     # ---- heat-sink style fin: steady thermal ----------------------------------------
     a, Lf, kf, hc, T0, Ta = 5.0, 50.0, 167.0, 25.0, 100.0, 20.0
