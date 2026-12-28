@@ -98,6 +98,7 @@ Start with the [design brief template](assets/spec_template.md) and the [paramet
 | See which of the limits below your design touches | `limits` (also in every report) | [What it cannot do](#what-it-cannot-do) |
 | Check wiring, calculate power or create a parts list | `erc`, `calc`, `spice`, `power`, `bom` | [Electronics guide](references/electronics.md) |
 | Lay out a printed circuit board (PCB) and export fabrication files | `pcb`, `kicad-net` | [Sensor-node board](examples/sensor_node/) and [PCB guide](references/pcb.md) |
+| Print a sheet to check each footprint against its datasheet | `pcb footprints --sheet` | [Board review guide](references/pcb.md) |
 | Have KiCad itself check a generated board | `kicad-check` | [Board review guide](references/pcb.md) |
 | Work out the trace width for a target impedance (microstrip, stripline, coplanar, differential pair) | `calc microstrip`, `calc stripline`, `calc coplanar`, `calc diff-microstrip`, `calc diff-stripline` | [Trace impedance](references/pcb.md) |
 | Estimate the pressure drop in a pipe, a heat-transfer coefficient, or how warm a sealed box gets | `calc pipe`, `calc convection`, `calc enclosure` | [Simulation guide](references/simulation-playbook.md) |

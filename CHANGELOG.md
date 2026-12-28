@@ -4,6 +4,7 @@ All notable changes are listed here, newest first. The version is in `VERSION`.
 
 ## Unreleased
 
+- Add `forge.py pcb footprints netlist.json --sheet footprints.html`: a printable, offline, monochrome sheet with one card per package, its pads drawn to scale with dimension lines, a table of sizes measured from the pad data next to blank datasheet boxes and tick boxes, the pad source, refs and MPN, and any difference from KiCad's pads marked CHECK. `--svg-dir` writes the drawings and `--json` the measured values.
 - Fix the PCB rule check for a ground pour that tracks cut into separate pieces: it treated the pieces as one and reported pins on different pieces as connected.
 - Add `forge.py flow`, which meshes the space a fluid fills with OpenFOAM's snappyHexMesh and solves steady, incompressible flow with simpleFoam (laminar below Re 2300, k-omega SST above): static pressure drop, pressure on chosen cross-sections, each outlet's share, largest speed and a picture of a slice. Inlets and outlets are picked with the same region selectors as FEM loads. Checked against Hagen-Poiseuille (0.03% on the developed part of a laminar pipe), the Colebrook equation (within 8% across four meshes of a turbulent pipe) and a symmetric tee (50/50). OpenFOAM is optional and not installed by setup; `doctor` reports it and `selftest` runs one check.
 - Fix first-time setup: `setup_runtime.py` stopped with “Toolchain verification failed” unless KiCad and CalculiX were installed, although both are optional. That also broke the chat installer.

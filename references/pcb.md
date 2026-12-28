@@ -87,7 +87,7 @@ Always open the final Gerbers in a viewer before ordering and check: board outli
 ## 9. Pre-order checklist
 
 - [ ] Design-rule check passes in the fab's rules (zero errors), and all nets are fully connected.
-- [ ] Every footprint verified against its datasheet land pattern and pin 1.
+- [ ] Every footprint verified against its datasheet land pattern and pin 1: print `forge.py pcb footprints netlist.json --sheet pcb/footprints.html`, write each datasheet value in its box, tick it, sign each package.
 - [ ] Supply and ground decoupling placed at the pins.
 - [ ] Mounting holes, board outline and connectors match the enclosure CAD.
 - [ ] Silkscreen readable; polarity and pin-1 marks; board name, version, date.
@@ -104,6 +104,7 @@ Input is the checked `netlist.json` from the electronics step (the file `erc`, `
 
 ```
 forge.py pcb footprints netlist.json --out pcb/footprints.csv      # where each package's pads come from + the datasheet check list
+forge.py pcb footprints netlist.json --sheet pcb/footprints.html   # printable review sheet: pads drawn to scale, measured sizes, blank datasheet boxes
 forge.py pcb footprints --library --grep QFN                       # the KiCad library footprints that are bundled (names to use in the netlist)
 forge.py pcb auto netlist.json --size 60x45 --hole 3.5,3.5,3.2 --hole 56.5,3.5,3.2 --out pcb/
 ```
@@ -195,7 +196,7 @@ It does not use the router's grid: it re-measures the finished copper with exact
 
 `export` re-reads every file it wrote with an independent parser (gerbonara for Gerber and drill files, kiutils for the KiCad file) and compares: copper area per layer, one mask opening per pad, outline size and closed ring, hole lists, silkscreen clear of pads and inside the board, pad positions and nets in the KiCad file, track and via counts, and the zip against the files. Every line must say PASS. That proves the files say what the model says. It does not prove the model is right: the footprints are generated or come from a 2020 KiCad snapshot, no board has been built from these tools, and no fab's CAM has opened these files. KiCad has: `forge.py kicad-check` (below) has KiCad 9.0.8 load the board, refill the pour and run its own DRC. So:
 
-1. Fill in `footprints.csv` by checking each package against its datasheet (pad size, pitch, pin 1, pin order).
+1. Check each package against its datasheet (pad size, pitch, pin 1, pin order). `forge.py pcb footprints netlist.json --sheet pcb/footprints.html` writes one printable, monochrome, offline page with a card per package: the pads drawn to scale with pin 1 in black, the courtyard dashed and dimension lines, a table of values **measured from the pad data** (pad count, pad size, pitch, centre-to-centre and outer-edge spans, drill, courtyard), the refs, MPN and pad source, and any CHECK difference with KiCad's pads shown beside it. Write the datasheet's value in each blank box, tick it, sign the card. `--svg-dir DIR` writes the drawings alone and `--json FILE` the measured values. The sheet does not read datasheets: it makes the comparison quick. It does not show pin names or the package outline, so check those on the datasheet too. `footprints.csv` (`--out`) is the same list as a spreadsheet.
 2. Open the Gerbers in a viewer (KiCad's Gerber viewer or the fab's online preview) and compare with the PNGs.
 3. In KiCad: open the `.kicad_pcb` (written in the KiCad 6 file format; KiCad 9.0.8 reads it, which `kicad-check` has tried), run *Tools > Update Footprints from Library* to swap the generated pads for the library's, press **B** to refill the ground zone, then run KiCad's own DRC. Keep the routing only if that DRC is clean.
 4. Ask the fab for its DFM check on the zip before paying.
