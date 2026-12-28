@@ -122,7 +122,7 @@ def _run(argv=None):
 
     sub.add_parser("learn", help="study new open designs, keep lessons from your own projects (see references/learning.md)")
 
-    sub.add_parser("fatigue", help="fatigue check of a repeating stress: endurance strength, Goodman safety factor, finite life")
+    sub.add_parser("fatigue", help="fatigue check of a repeating stress: endurance strength, Goodman safety factor, finite life; --history or --blocks for a variable load (rainflow, Miner)")
 
     sub.add_parser("kicad-check", help="check a generated board with KiCad itself: its DRC after refilling the pour, and the footprint pads against KiCad's library")
     sub.add_parser("validate", help="compare measurements of a built prototype with the predictions in result.json (--result, --measured)")
