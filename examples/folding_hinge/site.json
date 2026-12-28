@@ -1,0 +1,125 @@
+{
+  "title": "Folding Drone Arm",
+  "brand": "Folding Arm",
+  "rev": "Example",
+  "lede": "Pull the lock pin, swing the arm 90 degrees on its pivot and drop the pin into the second hole. Every number on this page comes from notes.md.",
+  "view": "orbit",
+  "parts": [
+    {"name": "clevis", "stl": "../../forge_out/folding-hinge/clevis/part.stl", "color": "dark"},
+    {"name": "arm", "stl": "../../forge_out/folding-hinge/arm/part.stl", "color": "metal", "joint": "fold"},
+    {"name": "motor", "cyl": {"r": 14, "h": 13, "from_base": true}, "at": [110, 0, 5.5], "color": "black", "joint": "fold"},
+    {"name": "shaft", "cyl": {"r": 2.5, "h": 9, "from_base": true}, "at": [110, 0, 18.5], "color": "steel", "joint": "fold"},
+    {"name": "pivot pin", "cyl": {"r": 2.0, "h": 14.0, "from_base": true}, "at": [0, 0, -4.25], "color": "steel", "metal": 0.85},
+    {"name": "stop dowel", "cyl": {"r": 1.5, "h": 12.8, "from_base": true}, "at": [11, 6.9, -3.65], "color": "steel", "metal": 0.85},
+    {"name": "lock pin", "cyl": {"r": 1.25, "h": 7.65, "from_base": true}, "at": [7.5, 0, 3.0], "color": "steel", "joint": "lock"},
+    {"name": "lock knob", "cyl": {"r": 3.5, "h": 2.0, "from_base": true}, "at": [7.5, 0, 10.65], "color": "accent", "metal": 0.3, "joint": "lock"}
+  ],
+  "joints": [
+    {"id": "fold", "type": "revolute", "origin": [0, 0, 0], "axis": [0, 0, 1]},
+    {"id": "lock", "type": "prismatic", "axis": [0, 0, 1]}
+  ],
+  "sequence_ui": {"title": "Folding sequence", "play": "Fold", "back": "Unfold", "start_label": "Deployed",
+                  "start_desc": "Arm out, lock pin seated through the top lug and the arm, stop dowel against the arm edge.", "speed": 1.0},
+  "sequence": [
+    {"label": "Unlocking", "desc": "Pull the knob. The 2.5 mm pin rises 3.6 mm and clears the arm.", "set": {"lock": 3.6}, "duration": 1.2, "stop": "Unlocked"},
+    {"label": "Swinging", "desc": "The arm turns clockwise on the 4 mm pin. The 3-D sweep found nothing in the way from 0 to 95 degrees.", "set": {"fold": -90}, "duration": 3.0, "stop": "Mid-swing"},
+    {"label": "Locking", "desc": "The second hole lines up under the pin. Let go and the spring drops it in.", "done_label": "Folded",
+     "done_desc": "Arm along the body, locked in the second hole. Motor axis 20 mm from the wall.", "set": {"lock": 0}, "duration": 1.2, "stop": "Folded"}
+  ],
+  "readouts": [
+    {"label": "Fold angle", "expr": "-j.fold", "unit": "°"},
+    {"label": "Lock-pin lift", "expr": "j.lock", "unit": "mm"},
+    {"label": "Motor axis from wall", "expr": "20 + 110 * Math.cos(j.fold * Math.PI / 180)", "unit": "mm", "digits": 0},
+    {"label": "Reach outside wall", "expr": "Math.max(20 + 110 * Math.cos(j.fold * Math.PI / 180) + 15, 38)", "unit": "mm", "digits": 0}
+  ],
+  "hud": [{"label": "Angle", "expr": "-j.fold", "unit": "°"}, {"label": "Lock pin", "expr": "j.lock < 0.05 ? 'seated' : j.lock > 3.55 ? 'clear' : 'moving'"}],
+  "traces": [{"joint": "fold", "point": [110, 0, 5.5], "color": "accent"}],
+  "inspect": [
+    {"label": "Lock pin", "parts": ["lock pin", "lock knob"], "note": "2.5 mm SS304 in single shear at 7.5 mm radius. 750 N·mm gives 100 N and 20 MPa, safety factor 6.1 (hand-calculated). Spring 0.35 N/mm assumed."},
+    {"label": "Stop dowel", "parts": ["stop dowel"], "note": "3 mm dowel pressed into both lugs, 11 mm from the pivot. The arm edge meets it 0.10 degrees past deployed (3-D sweep)."},
+    {"label": "Pivot pin", "parts": ["pivot pin"], "note": "4 mm h6 in reamed H7 holes. The only revolute pair: Gruebler F = 3(2 - 1) - 2(1) = 1."},
+    {"label": "Clevis", "parts": ["clevis"], "note": "Al 6061-T6, 25 g. Crash case: lug-root probe 125 MPa, safety factor 2.2 (simulated)."}
+  ],
+  "stats": [
+    {"value": "110 mm", "label": "pivot to motor axis"},
+    {"value": "90°", "label": "fold, clear to 95°"},
+    {"value": "≈55 g", "label": "arm, clevis, pins"},
+    {"value": "0.80 mm", "label": "motor lift at 18 N (simulated)"},
+    {"value": "117 Hz", "label": "loaded first mode (hand)", "status": "warn"}
+  ],
+  "widgets": [
+    {"type": "campbell", "id": "harmonics", "nav": "Harmonics", "eyebrow": "Vibration check", "title": "Find the shake.",
+     "lede": "The motor shakes the arm once per turn and once per blade pass. Keep the first mode away from the speed the motor spends its time at.",
+     "inputs": [
+       {"id": "rpm", "label": "Hover speed", "min": 3000, "max": 25000, "step": 100, "value": 14200, "unit": "rpm"},
+       {"id": "m", "label": "Motor + prop mass", "min": 15, "max": 70, "step": 1, "value": 35, "unit": "g"},
+       {"id": "t", "label": "Arm thickness", "min": 4, "max": 9, "step": 0.1, "value": 5.5, "unit": "mm"},
+       {"id": "blades", "label": "Blades per prop", "choices": [2, 3], "value": 2}
+     ],
+     "outputs": [
+       {"id": "ma", "label": "Arm mass", "expr": "26.9 * Math.pow(v.t / 5.5, 1.01)", "unit": "g"},
+       {"id": "k", "label": "Tip stiffness", "expr": "22.5 * Math.pow(v.t / 5.5, 2.96)", "unit": "N/mm"},
+       {"id": "f", "label": "First mode", "expr": "Math.sqrt(o.k * 1000 / ((v.m + 0.24 * o.ma) / 1000)) / (2 * Math.PI)", "unit": "Hz", "digits": 0},
+       {"id": "p1", "label": "Once per rev", "expr": "v.rpm / 60", "unit": "Hz", "digits": 0}
+     ],
+     "mode_hz": "o.f", "mode_label": "arm + motor", "rpm_input": "rpm", "rpm_label": "hover", "rpm_max": 30000,
+     "orders": [{"label": "1 × rev", "n": 1}, {"label": "{v.blades} × rev (blade pass)", "n": "v.blades"}],
+     "reference_lines": [{"label": "bare arm (FEM) 252 Hz", "hz": 252.1}],
+     "target_ratio": 1.2,
+     "verdict": [
+       {"when": "o.ratio >= 0.8 && o.ratio <= 1.2", "cls": "bad", "text": "Resonance near hover · mode {o.ratio} × once-per-rev", "detail": "The arm rings at the speed the motor spends most time at. Stiffen it or change the motor speed."},
+       {"when": "o.ratio < 0.8", "cls": "warn", "text": "Below hover · mode {o.ratio} × once-per-rev", "detail": "The motor passes the mode on every spool-up near {Math.round(o.f * 60 / 100) * 100} rpm. Use the flight controller's RPM filter and tap-test the frame."},
+       {"cls": "ok", "text": "Clear of hover · mode {o.ratio} × once-per-rev", "detail": "Check the blade-pass line too."}
+     ],
+     "footnote": "Hand estimate: f = sqrt(k / (m + 0.24 m_arm)) / 2π with k = 22.5 N/mm from the FEM flight case, scaled by thickness^2.96 and arm mass by thickness^1.01 (optimiser sensitivity fit). The hover speed is assumed; a tap test decides."},
+    {"type": "calculator", "id": "lock", "nav": "Lock check", "eyebrow": "Deployed lock", "title": "Will it hold?",
+     "lede": "After the pivot one degree of freedom is left. The stop dowel takes it away in one direction, the lock pin in the other.",
+     "inputs": [{"id": "T", "label": "Torque about the hinge", "min": 0, "max": 5000, "step": 10, "value": 750, "unit": "N·mm"}],
+     "outputs": [
+       {"id": "Fl", "label": "Lock-pin force", "expr": "v.T / 7.5", "unit": "N", "digits": 0},
+       {"id": "Fd", "label": "Stop-dowel force", "expr": "v.T / 11", "unit": "N", "digits": 0},
+       {"id": "tl", "label": "Lock-pin shear", "expr": "o.Fl / (Math.PI * 2.5 * 2.5 / 4)", "unit": "MPa", "hidden": true},
+       {"id": "sf", "label": "Lowest safety factor", "expr": "Math.min(124.1 / Math.max(o.tl, 1e-9), 276 / Math.max(o.Fl / (2.5 * 3.5), 1e-9), 124.1 / Math.max(o.Fd / (2 * Math.PI * 9 / 4), 1e-9))", "digits": 1}
+     ],
+     "bars": [
+       {"label": "Lock pin, single shear (fold direction)", "value": "o.tl", "limit": 124.1, "unit": "MPa"},
+       {"label": "Lock pin bearing in the 3.5 mm lug", "value": "o.Fl / (2.5 * 3.5)", "limit": 276, "unit": "MPa"},
+       {"label": "Stop dowel, double shear (unfold direction)", "value": "o.Fd / (2 * Math.PI * 9 / 4)", "limit": 124.1, "unit": "MPa"},
+       {"label": "Pivot pin, double shear", "value": "o.Fl / (2 * Math.PI * 16 / 4)", "limit": 124.1, "unit": "MPa"}
+     ],
+     "verdict": [
+       {"when": "o.sf < 1", "cls": "bad", "text": "Yields · safety factor {o.sf}"},
+       {"when": "o.sf < 2", "cls": "warn", "text": "Holds, thin margin · safety factor {o.sf}", "detail": "Below the target of 2."},
+       {"cls": "ok", "text": "Holds · safety factor {o.sf}", "detail": "750 N·mm is the design case: 5 x the prop reaction torque."}
+     ],
+     "caption": "Hand-calculated. Allowables: shear 0.577 x 215 MPa = 124 MPa for SS304 pins, bearing 276 MPa for Al 6061-T6."},
+    {"type": "flight", "id": "flight", "nav": "Flight lab", "eyebrow": "Flight lab", "title": "Fly the prototype.",
+     "lede": "A side-view quadcopter with this arm length and an assumed 0.8 kg mass. Change the wind, kick it, ask for speed, and watch the motors work.",
+     "mass_kg": 0.8, "arm_m": 0.13, "thrust_max_N": 12.0, "motors": 4,
+     "footnote": "Planar model in the roll plane: two lumped rotors, cascaded height and attitude control, first-order motor lag, linear drag, random gusts. Mass, inertia, drag and thrust are estimated. For intuition about margins, not for tuning a real controller."}
+  ],
+  "kit": {
+    "title": "Make it. Fit it. Test it.",
+    "lede": "Two CNC aluminium parts and four bought parts make one hinge. Ream the pin holes.",
+    "bom": [["Part", "Qty", "Spec", "Mass"],
+            ["Arm", "1", "Al 6061-T6, CNC, 11 to 8.5 x 5.5 mm bar", "26.9 g"],
+            ["Clevis", "1", "Al 6061-T6, CNC, 3.5 mm lugs, 2 x M3 to the body", "25.0 g"],
+            ["Pivot pin", "1", "4 mm h6 ground dowel", "~1 g"],
+            ["Stop dowel", "1", "3 mm dowel, pressed", "~1 g"],
+            ["Lock pin + spring", "1", "2.5 mm h6 pin, 7 mm knob, 0.35 N/mm spring (assumed)", "~1 g"]],
+    "downloads": [{"file": "../../forge_out/folding-hinge/arm/part.step", "label": "Arm"}, {"file": "../../forge_out/folding-hinge/clevis/part.step", "label": "Clevis"}],
+    "steps_title": "Bench tests, in order",
+    "steps": [["Weigh.", "Expect 26.9 g and 25.0 g."], ["Stiffness.", "Clamp the clevis, hang 1.8 kg from the boss. Expect about 0.8 mm."],
+              ["Lock.", "7.5 N at 100 mm, both ways. No slip."], ["Release.", "Pull the pin with a spring scale. Expect 2 to 3 N."],
+              ["Tap test.", "35 g at the motor. Compare the first peak with 117 Hz."]]
+  },
+  "report": {
+    "title": "Folding drone-arm hinge",
+    "subtitle": "One hinge of a 5 inch quadcopter arm. Al 6061-T6, CNC.",
+    "callout": "**Example.** Nothing here has been built or measured. A drone part needs qualified review and physical tests before flight.",
+    "notes": ["notes.md"],
+    "figures": [["../../forge_out/folding-hinge/arm/flight_stress.png", "Arm, flight case: 18 N lift and 150 N·mm yaw (simulated)."],
+                ["../../forge_out/folding-hinge/clevis/crash_stress.png", "Clevis, crash case: 40 N down on the motor boss (simulated)."]]
+  },
+  "footer": "Folding hinge example · Device Forge · Mechanism ideas from Zhang, Finger and Behrens, <a href=\"https://www.cs.cmu.edu/~rapidproto/mechanisms/tablecontents.html\">Introduction to Mechanisms</a>, Carnegie Mellon University."
+}
